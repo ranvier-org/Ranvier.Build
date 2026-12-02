@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="252" viewBox="0 0 900 252" role="img" aria-labelledby="title desc">
+  <title id="title">BuildHost invocation, StageScope subprocess isolation, and GraphDispatcher threading</title>
+  <desc id="desc">CliApp.Invoke waits on a dedicated worker task that coordinates a Ranvier.Dag Session and isolated StageScopes. Child processes run under ConPTY or redirected pipes, while all Ranvier.Graph signal mutations serialize through a BlockingCollection onto the dedicated Ranvier.Build.GraphDispatcher thread.</desc>
+  <rect width="900" height="252" rx="16" fill="#f3f6fb"/>
+  <g font-family="system-ui,sans-serif" fill="#16243a">
+    <text x="24" y="34" font-size="20" font-weight="700">BuildHost worker isolation and single-thread reactive telemetry</text>
+    <g fill="#fff" stroke="#8cabc8" stroke-width="2">
+      <rect x="24" y="96" width="174" height="84" rx="12"/>
+      <rect x="236" y="96" width="184" height="84" rx="12"/>
+      <rect x="458" y="54" width="196" height="74" rx="12"/>
+      <rect x="458" y="148" width="196" height="74" rx="12"/>
+      <rect x="692" y="54" width="184" height="74" rx="12"/>
+      <rect x="692" y="148" width="184" height="74" rx="12"/>
+    </g>
+    <g font-size="15" text-anchor="middle">
+      <text x="111" y="128" font-weight="700">CliApp.Invoke</text>
+      <text x="111" y="154">Interrupt-safe wait</text>
+      <text x="328" y="128" font-weight="700">Invocation Worker</text>
+      <text x="328" y="154">Dag Session &amp; Redactor</text>
+      <text x="556" y="83" font-weight="700">StageScope Tree</text>
+      <text x="556" y="108">WorkDir, Env, Timeouts</text>
+      <text x="556" y="177" font-weight="700">Graph Work Queue</text>
+      <text x="556" y="202">BlockingCollection</text>
+      <text x="784" y="83" font-weight="700">Subprocess Tree</text>
+      <text x="784" y="108">PTY or Redirected</text>
+      <text x="784" y="177" font-weight="700">GraphDispatcher</text>
+      <text x="784" y="202">Ranvier.Graph Signals</text>
+    </g>
+  </g>
+  <g stroke="#3668a5" stroke-width="3" fill="none">
+    <path d="M198 138h38m-9-7 9 7-9 7"/>
+    <path d="M420 124h19V91h19m-8-7 8 7-8 7"/>
+    <path d="M420 152h19v33h19m-8-7 8 7-8 7"/>
+    <path d="M654 91h38m-9-7 9 7-9 7"/>
+    <path d="M654 185h38m-9-7 9 7-9 7"/>
+  </g>
+</svg>

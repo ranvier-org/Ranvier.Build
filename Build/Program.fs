@@ -57,6 +57,11 @@ module Options =
         |> Opt.def All
         |> Opt.description "Checks to run: all, dotnet, or aot (default: all)"
 
+    let watch: Opt<bool> =
+        Opt.flag "--watch"
+        |> Opt.alias "-w"
+        |> Opt.description "Serve documentation locally and rebuild on changes"
+
 module Stages =
     let restore = Dotnet.Stages.restore { Root = Spec.root; Solution = Spec.solution; IsolateTools = true }
 
@@ -88,6 +93,23 @@ module Stages =
         Cohort.Stages.packDual { Root = Spec.root; Projects = Spec.packages; OutputDir = "bin"; ExternalCorePackages = Spec.externalCorePackages }
 
     let publish = Cohort.Stages.nugetPush { Glob = "bin/*.nupkg"; SourceUrl = "https://api.nuget.org/v3/index.json" }
+
+    let docs: Stage =
+        stage "documentation" {
+            let! watch = Options.watch
+
+            stage "check menu coverage" { cmd $"dotnet run --project docs/docs.fsproj -- check-menus" }
+
+            stage "generate site" {
+                when' (not watch)
+                cmd $"dotnet run --project docs/docs.fsproj -- build"
+            }
+
+            stage "serve site" {
+                when' watch
+                cmd $"dotnet run --project docs/docs.fsproj -- watch"
+            }
+        }
 
 [<EntryPoint>]
 let main argv =
@@ -154,6 +176,12 @@ let main argv =
             Stages.checks (Input.ret All)
             Stages.pack
             Stages.publish
+        }
+
+        command "docs" {
+            description "Validate menu coverage and build the Nacara documentation site (--watch to serve)"
+            Stages.restore
+            Stages.docs
         }
 
         command "bump" {

@@ -146,6 +146,10 @@ cancellation sources, and records the `ScopeReport` in a `try ... finally` block
 
 ## Documentation
 
+- [**Documentation Site (`docs/`)**](https://ranvier-org.github.io/Ranvier.Build/) — Full Nacara
+  guide, literate `.fsx` walkthrough, cohort recipes, lifecycle architecture, and generated F# API
+  reference (`dotnet run --project Build/Build.fsproj -- docs`).
+
 - [**Core Library Guide (`src/Ranvier.Build/README.md`)**](src/Ranvier.Build/README.md) — Detailed
   reference for `Opt` / `Arg`, `cmd` typed holes, `Proc<'T>`, `produce` / `produceFirewall`,
   `Stage.cacheByFiles`, renderers, and `Ranvier.Wire` codecs.

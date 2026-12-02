@@ -2,6 +2,9 @@
   <Folder Name="/build/">
     <Project Path="Build/Build.fsproj" />
   </Folder>
+  <Folder Name="/docs/">
+    <Project Path="docs/docs.fsproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Ranvier.Build/Ranvier.Build.fsproj" />
     <Project Path="src/Ranvier.Build.Recipes/Ranvier.Build.Recipes.fsproj" />

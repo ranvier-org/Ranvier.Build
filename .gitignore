@@ -15,6 +15,9 @@ riderModule.iml
 /.fsdocs/
 /tmp/
 /docs/output/
+docs/output/
+/docs/.nacara/
+docs/.nacara/
 node_modules/
 fable_modules/
 fable-modules/
