@@ -1,0 +1,74 @@
+<Project>
+    <PropertyGroup Condition="'$(IsExcludedFromRootBuild)' == 'true'">
+        <BuildDependsOn>BeforeBuild;AfterBuild</BuildDependsOn>
+        <CompileDependsOn />
+    </PropertyGroup>
+
+    <!--
+    `RanvierTrace=true` compiles in the per-graph event log (`RANVIER_TRACE`) and selects the `.Traced` core packages.
+    Debug defaults to traced; any other configuration defaults to untraced.
+    -->
+    <PropertyGroup Condition="'$(RanvierTrace)' == 'true'">
+        <DefineConstants>$(DefineConstants);RANVIER_TRACE</DefineConstants>
+    </PropertyGroup>
+
+    <!--
+    `RanvierAotClean=true` (set by the library projects) compiles reflection-free and marks the net10.0 build
+    trimmable and NativeAOT-compatible.
+    -->
+    <PropertyGroup Condition="'$(RanvierAotClean)' == 'true'">
+        <OtherFlags>$(OtherFlags) --reflectionfree</OtherFlags>
+        <IsAotCompatible Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))">true</IsAotCompatible>
+    </PropertyGroup>
+
+    <Target Name="ValidateLocalRanvier" BeforeTargets="PrepareForBuild" Condition="'$(UseLocalRanvier)' == 'true'">
+        <Error Condition="!Exists('$(RanvierRoot)/src/Ranvier/Ranvier.fsproj')" Text="RanvierRoot must point to a Ranvier checkout." />
+    </Target>
+    <Target Name="ValidateLocalRanvierDag" BeforeTargets="PrepareForBuild" Condition="'$(UseLocalRanvierDag)' == 'true'">
+        <Error Condition="!Exists('$(RanvierDagRoot)/src/Ranvier.Dag/Ranvier.Dag.fsproj')" Text="RanvierDagRoot must point to a Ranvier.Dag checkout." />
+    </Target>
+    <Target Name="ValidateLocalRanvierPersistence" BeforeTargets="PrepareForBuild" Condition="'$(UseLocalRanvierPersistence)' == 'true'">
+        <Error Condition="!Exists('$(RanvierPersistenceRoot)/src/Ranvier.Persistence/Ranvier.Persistence.fsproj')" Text="RanvierPersistenceRoot must point to a Ranvier.Persistence checkout." />
+    </Target>
+    <Target Name="ValidateLocalRanvierTerminal" BeforeTargets="PrepareForBuild" Condition="'$(UseLocalRanvierTerminal)' == 'true'">
+        <Error Condition="!Exists('$(RanvierTerminalRoot)/src/Ranvier.Terminal/Ranvier.Terminal.fsproj')" Text="RanvierTerminalRoot must point to a Ranvier.Terminal checkout." />
+    </Target>
+
+    <!--
+    Between two projects that both set `RanvierExactSiblingVersions=true`, the nuspec dependency is exactly the
+    referenced project's own version (`[x]`), whatever that version is. A reference to any other project keeps
+    NuGet's minimum-version range.
+    -->
+    <Target Name="RanvierExactSibling" Returns="@(_RanvierExactSiblingSelf)">
+        <ItemGroup>
+            <_RanvierExactSiblingSelf Include="$(MSBuildProjectFullPath)" Condition="'$(RanvierExactSiblingVersions)' == 'true'" />
+        </ItemGroup>
+    </Target>
+
+    <Target Name="PinSiblingProjectVersions" AfterTargets="_GetProjectReferenceVersions"
+            Condition="'$(RanvierExactSiblingVersions)' == 'true'">
+        <MSBuild Projects="@(_ProjectReferencesWithVersions)" Targets="RanvierExactSibling"
+                 SkipNonexistentTargets="true" SkipNonexistentProjects="true" Properties="BuildProjectReferences=false">
+            <Output TaskParameter="TargetOutputs" ItemName="_RanvierExactSibling" />
+        </MSBuild>
+        <ItemGroup>
+            <_RanvierLooseReference Include="@(_ProjectReferencesWithVersions)" Exclude="@(_RanvierExactSibling)" />
+            <_RanvierPinnedReference Include="@(_ProjectReferencesWithVersions)" Exclude="@(_RanvierLooseReference)" />
+            <_RanvierPinnedReference>
+                <ProjectVersion>[%(_RanvierPinnedReference.ProjectVersion)]</ProjectVersion>
+            </_RanvierPinnedReference>
+            <_ProjectReferencesWithVersions Remove="@(_RanvierPinnedReference)" />
+            <_ProjectReferencesWithVersions Include="@(_RanvierPinnedReference)" />
+        </ItemGroup>
+    </Target>
+
+    <!--
+    A traced build packs only under a `.Traced` package id, which a project
+    selects on an explicit `-p:RanvierTrace=true`. The traced and untraced
+    packages hold the same assembly names, namespaces and version.
+    -->
+    <Target Name="RefuseTracedPack" BeforeTargets="GenerateNuspec"
+            Condition="'$(RanvierTrace)' == 'true' and !$(PackageId.EndsWith('.Traced'))">
+        <Error Text="$(PackageId) is built with RanvierTrace=true, the Debug default. Pack with -c Release, or pass -p:RanvierTrace=true to pack $(PackageId).Traced." />
+    </Target>
+</Project>

@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RanvierTrace)' == 'true'">
+    <Optimize>false</Optimize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Helpers.fs" />
+    <Compile Include="CmdTests.fs" />
+    <Compile Include="InputsTests.fs" />
+    <Compile Include="ProcTests.fs" />
+    <Compile Include="StageAndDagTests.fs" />
+    <Compile Include="CacheAndWireTests.fs" />
+    <Compile Include="CommandAndExplainTests.fs" />
+    <Compile Include="CompilerNegativeTests.fs" />
+    <Compile Include="RecipesTests.fs" />
+    <Compile Include="Main.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Expecto" Version="$(ExpectoVersion)" />
+    <PackageReference Include="Expecto.FsCheck" Version="$(ExpectoVersion)" />
+    <PackageReference Include="YoloDev.Expecto.TestSdk" Version="0.16.1" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Ranvier.Build\Ranvier.Build.fsproj" />
+    <ProjectReference Include="..\..\src\Ranvier.Build.Recipes\Ranvier.Build.Recipes.fsproj" />
+    <ProjectReference Include="..\Fixtures\ChildProbe\ChildProbe.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+  Strict reflection-free NativeAOT smoke binary exercising Ranvier.Build and Ranvier.Build.Recipes:
+  ActionCommand custom exit codes, StageCommand with produceFirewall, Stage.cacheByFiles, typed cmd
+  holes, secret redaction, and bidirectional RunReportDoc.codec round-tripping.
+  `dotnet publish -c Release -r <rid>` fails on any IL2xxx/IL3xxx warning.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Tailcalls>false</Tailcalls>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <PublishAot>true</PublishAot>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <OtherFlags>$(OtherFlags) --reflectionfree</OtherFlags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ranvier.Build/Ranvier.Build.fsproj" />
+    <ProjectReference Include="../../src/Ranvier.Build.Recipes/Ranvier.Build.Recipes.fsproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <TrimmerRootAssembly Include="Ranvier.Build" />
+    <TrimmerRootAssembly Include="Ranvier.Build.Recipes" />
+  </ItemGroup>
+
+  <!--
+  Every assembly in the closure keeps TrimmerSingleWarn=false so any IL2xxx/IL3xxx warning in
+  Ranvier.Build, Ranvier.Build.Recipes, Ranvier.Build.AotSmoke, System.CommandLine, or Ranvier.*
+  is reported individually and fails TreatWarningsAsErrors=true. Only FSharp.Core (whose internal
+  PrintfImpl is referenced by upstream published Ranvier.Terminal 0.1.3's sprintf "%d") is
+  collapsed to single-warn (IL2104/IL3053).
+  -->
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);IL2104;IL3053</NoWarn>
+  </PropertyGroup>
+
+  <Target Name="CollapseFSharpCorePrintfSingleWarn" BeforeTargets="WriteIlcRspFileForCompilation">
+    <ItemGroup>
+      <ManagedAssemblyToLink Condition="'%(Filename)' == 'FSharp.Core'" TrimmerSingleWarn="true" />
+    </ItemGroup>
+  </Target>
+</Project>

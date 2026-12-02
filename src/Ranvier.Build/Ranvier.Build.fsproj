@@ -1,0 +1,76 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Tailcalls>false</Tailcalls>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Ranvier.Build</RootNamespace>
+    <AssemblyName>Ranvier.Build</AssemblyName>
+    <PackageId>Ranvier.Build</PackageId>
+    <PackageId Condition="'$(RanvierTrace)' == 'true'">$(PackageId).Traced</PackageId>
+    <Title>Ranvier.Build</Title>
+    <Description>Typed incremental build orchestration, content-addressed artifact caching, isolated subprocess execution, and reactive terminal telemetry on Ranvier, Ranvier.Dag, Ranvier.Persistence, and Ranvier.Terminal.</Description>
+    <Description Condition="'$(RanvierTrace)' == 'true'">The traced build of Ranvier.Build, built against the .Traced Ranvier package cohort with per-graph event logs enabled.</Description>
+    <PackageTags>build-system;incremental;dag;cache;subprocess;cli;aot;ranvier;fsharp</PackageTags>
+    <PackageReadmeFile Condition="Exists('$(MSBuildProjectDirectory)/README.md')">README.md</PackageReadmeFile>
+    <Version>0.1.0</Version>
+    <AssemblyVersion>0.0.0.0</AssemblyVersion>
+    <RanvierAotClean>true</RanvierAotClean>
+    <RanvierExactSiblingVersions>true</RanvierExactSiblingVersions>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <WarnOn>$(WarnOn);3390</WarnOn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Redaction.fs" />
+    <Compile Include="Cmd.fs" />
+    <Compile Include="Inputs.fs" />
+    <Compile Include="Annotations.fs" />
+    <Compile Include="Proc.fs" />
+    <Compile Include="Cache.fs" />
+    <Compile Include="Produce.fs" />
+    <Compile Include="Stage.fs" />
+    <Compile Include="Host.fs" />
+    <Compile Include="Execution.fs" />
+    <Compile Include="Wire.fs" />
+    <Compile Include="AiEnvironment.fs" />
+    <Compile Include="Explain.fs" />
+    <Compile Include="Renderers.fs" />
+    <Compile Include="Command.fs" />
+    <None Include="../../LICENSE" Condition="Exists('../../LICENSE')" Pack="true" PackagePath="licenses/Ranvier.Build/" />
+    <None Include="README.md" Condition="Exists('README.md')" Pack="true" PackagePath="/" />
+    <None Include="../../brand/icon/ranvier-icon.png" Condition="Exists('../../brand/icon/ranvier-icon.png')" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Update="FSharp.Core" Version="9.0.100" />
+    <PackageReference Include="System.CommandLine" Version="$(SystemCommandLineVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseLocalRanvierDag)' == 'true'">
+    <ProjectReference Include="$(RanvierDagRoot)/src/Ranvier.Dag/Ranvier.Dag.fsproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseLocalRanvierDag)' != 'true'">
+    <PackageReference Include="Ranvier.Dag$(RanvierPackageSuffix)" Version="$(RanvierDagVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseLocalRanvierPersistence)' == 'true'">
+    <ProjectReference Include="$(RanvierPersistenceRoot)/src/Ranvier.Persistence/Ranvier.Persistence.fsproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseLocalRanvierPersistence)' != 'true'">
+    <PackageReference Include="Ranvier.Persistence$(RanvierPackageSuffix)" Version="$(RanvierPersistenceVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseLocalRanvierTerminal)' == 'true'">
+    <ProjectReference Include="$(RanvierTerminalRoot)/src/Ranvier.Terminal/Ranvier.Terminal.fsproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseLocalRanvierTerminal)' != 'true'">
+    <PackageReference Include="Ranvier.Terminal$(RanvierPackageSuffix)" Version="$(RanvierTerminalVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseLocalRanvier)' == 'true'">
+    <ProjectReference Include="$(RanvierRoot)/src/Ranvier/Ranvier.fsproj" />
+    <ProjectReference Include="$(RanvierRoot)/src/Ranvier.Wire/Ranvier.Wire.fsproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseLocalRanvier)' != 'true'">
+    <PackageReference Include="Ranvier$(RanvierPackageSuffix)" Version="$(RanvierVersion)" />
+    <PackageReference Include="Ranvier.Wire$(RanvierPackageSuffix)" Version="$(RanvierVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RanvierTrace)' == 'true'">
+    <AssemblyMetadata Include="RanvierTrace" Value="true" />
+  </ItemGroup>
+</Project>

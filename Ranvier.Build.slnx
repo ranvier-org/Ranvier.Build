@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/build/">
+    <Project Path="Build/Build.fsproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Ranvier.Build/Ranvier.Build.fsproj" />
+    <Project Path="src/Ranvier.Build.Recipes/Ranvier.Build.Recipes.fsproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Fixtures/ChildProbe/ChildProbe.csproj" />
+    <Project Path="tests/Ranvier.Build.AotSmoke/Ranvier.Build.AotSmoke.fsproj" />
+    <Project Path="tests/Ranvier.Build.Tests/Ranvier.Build.Tests.fsproj" />
+  </Folder>
+</Solution>

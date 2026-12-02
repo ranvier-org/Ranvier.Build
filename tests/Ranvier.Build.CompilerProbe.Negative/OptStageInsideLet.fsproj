@@ -1,0 +1,27 @@
+<Project>
+  <PropertyGroup Condition="'$(ProbeScratchDir)' != ''">
+    <MSBuildProjectExtensionsPath>$(ProbeScratchDir)ext\</MSBuildProjectExtensionsPath>
+    <BaseIntermediateOutputPath>$(ProbeScratchDir)obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(ProbeScratchDir)bin\</BaseOutputPath>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsExcludedFromRootBuild Condition="'$(IsExcludedFromRootBuild)' == ''">true</IsExcludedFromRootBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="OptStageInsideLet.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Ranvier.Build\Ranvier.Build.fsproj" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

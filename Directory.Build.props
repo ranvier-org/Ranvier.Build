@@ -1,0 +1,50 @@
+<Project>
+    <Import Project="$(MSBuildThisFileDirectory)Local.Build.props" Condition="Exists('$(MSBuildThisFileDirectory)Local.Build.props')" />
+
+    <PropertyGroup>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <RepositoryUrl>https://github.com/ranvier-org/Ranvier.Build</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <Authors>shayanhabibi</Authors>
+        <Copyright>Copyright (c) 2026 Shayan Habibi</Copyright>
+        <PackageIcon Condition="Exists('$(MSBuildThisFileDirectory)brand/icon/ranvier-icon.png')">ranvier-icon.png</PackageIcon>
+        <PackageProjectUrl>https://github.com/ranvier-org/Ranvier.Build</PackageProjectUrl>
+        <PackageReleaseNotes>Pre-1.0 release. The API may change before 1.0.</PackageReleaseNotes>
+        <PublishRepositoryUrl>true</PublishRepositoryUrl>
+        <EmbedUntrackedSources>true</EmbedUntrackedSources>
+        <DebugType>embedded</DebugType>
+        <IncludeSymbols>false</IncludeSymbols>
+        <UseLocalRanvier Condition="'$(UseLocalRanvier)' == ''">false</UseLocalRanvier>
+        <RanvierRoot Condition="'$(RanvierRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../Ranvier'))</RanvierRoot>
+        <UseLocalRanvierDag Condition="'$(UseLocalRanvierDag)' == ''">false</UseLocalRanvierDag>
+        <RanvierDagRoot Condition="'$(RanvierDagRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../Ranvier.Dag'))</RanvierDagRoot>
+        <UseLocalRanvierPersistence Condition="'$(UseLocalRanvierPersistence)' == ''">false</UseLocalRanvierPersistence>
+        <RanvierPersistenceRoot Condition="'$(RanvierPersistenceRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../Ranvier.Persistence'))</RanvierPersistenceRoot>
+        <UseLocalRanvierTerminal Condition="'$(UseLocalRanvierTerminal)' == ''">false</UseLocalRanvierTerminal>
+        <RanvierTerminalRoot Condition="'$(RanvierTerminalRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../Ranvier.Terminal'))</RanvierTerminalRoot>
+        <RanvierVersion Condition="'$(RanvierVersion)' == ''">0.2.7</RanvierVersion>
+        <RanvierDagVersion Condition="'$(RanvierDagVersion)' == ''">0.2.0</RanvierDagVersion>
+        <RanvierPersistenceVersion Condition="'$(RanvierPersistenceVersion)' == ''">0.2.0</RanvierPersistenceVersion>
+        <RanvierTerminalVersion Condition="'$(RanvierTerminalVersion)' == ''">0.1.3</RanvierTerminalVersion>
+        <SystemCommandLineVersion Condition="'$(SystemCommandLineVersion)' == ''">2.0.12</SystemCommandLineVersion>
+        <ExpectoVersion Condition="'$(ExpectoVersion)' == ''">11.1.1</ExpectoVersion>
+        <RanvierTrace Condition="'$(RanvierTrace)' == '' and '$(Configuration)' == 'Debug'">true</RanvierTrace>
+        <RanvierTrace Condition="'$(RanvierTrace)' == ''">false</RanvierTrace>
+        <RanvierPackageSuffix Condition="'$(RanvierTrace)' == 'true'">.Traced</RanvierPackageSuffix>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(UseLocalRanvier)' == 'true' or '$(UseLocalRanvierDag)' == 'true' or '$(UseLocalRanvierPersistence)' == 'true' or '$(UseLocalRanvierTerminal)' == 'true'">
+        <ShouldUnsetParentConfigurationAndPlatform>false</ShouldUnsetParentConfigurationAndPlatform>
+    </PropertyGroup>
+
+    <!-- Packed projects only: a CI build maps source paths to /_/. -->
+    <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true' and $(MSBuildProjectDirectory.StartsWith('$(MSBuildThisFileDirectory)src'))">
+        <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(IsExcludedFromRootBuild)' == 'true'">
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+</Project>
