@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "title": "Build",
+  "description": "Typed reflection-free CLI and incremental build orchestration on Ranvier, Ranvier.Dag, Ranvier.Persistence, and Ranvier.Terminal",
+  "content": "docs/content",
+  "static": "docs/static",
+  "index": "index.md",
+  "sections": [
+    {
+      "title": "Getting started",
+      "pages": [
+        "index.md",
+        "guide/introduction.md",
+        "guide/cli-and-commands.md",
+        "guide/inputs-and-options.md"
+      ]
+    },
+    {
+      "title": "Processes and stages",
+      "pages": [
+        "guide/commands-and-processes.md",
+        "guide/stages-and-pipelines.md",
+        "guide/producers-and-caching.md",
+        "guide/inspection-and-wire.md",
+        "guide/walkthrough.fsx"
+      ]
+    },
+    {
+      "title": "Cohort recipes",
+      "pages": [
+        "recipes/dotnet.md",
+        "recipes/cohort.md",
+        "recipes/shipit.md"
+      ]
+    },
+    {
+      "title": "Architecture",
+      "pages": [
+        "architecture/lifetimes-and-concurrency.md",
+        "architecture/native-aot-and-design.md"
+      ]
+    }
+  ]
+}

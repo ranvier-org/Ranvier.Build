@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="252" viewBox="0 0 900 252" role="img" aria-labelledby="title desc">
+  <title id="title">Incremental producer and disk-stamp flow across Ranvier.Dag and Ranvier.Persistence</title>
+  <desc id="desc">Leaf Opt and Arg CLI inputs together with XxHash128 FileStampSpec digests populate an immutable Ranvier.Dag Snapshot. Single-flight produce and produceFirewall rules evaluate at most once per invocation, feed parallel downstream stages, and persist atomic cache stamps through FileStateStore.</desc>
+  <rect width="900" height="252" rx="16" fill="#f3f6fb"/>
+  <g font-family="system-ui,sans-serif" fill="#16243a">
+    <text x="24" y="34" font-size="20" font-weight="700">Single-flight DAG demand and content-addressed persistence</text>
+    <g fill="#fff" stroke="#8cabc8" stroke-width="2">
+      <rect x="24" y="58" width="184" height="72" rx="12"/>
+      <rect x="24" y="148" width="184" height="72" rx="12"/>
+      <rect x="246" y="103" width="184" height="76" rx="12"/>
+      <rect x="468" y="103" width="184" height="76" rx="12"/>
+      <rect x="690" y="58" width="186" height="72" rx="12"/>
+      <rect x="690" y="148" width="186" height="72" rx="12"/>
+    </g>
+    <g font-size="15" text-anchor="middle">
+      <text x="116" y="86" font-weight="700">Leaf Opt / Arg</text>
+      <text x="116" y="111">Typed CLI digests</text>
+      <text x="116" y="176" font-weight="700">FileStampSpec</text>
+      <text x="116" y="201">XxHash128 globs</text>
+      <text x="338" y="133" font-weight="700">Ranvier.Dag</text>
+      <text x="338" y="159">Immutable Snapshot</text>
+      <text x="560" y="133" font-weight="700">Produce / Firewall</text>
+      <text x="560" y="159">Early-cutoff rules</text>
+      <text x="783" y="86" font-weight="700">Parallel Stages</text>
+      <text x="783" y="111">Shared single-flight</text>
+      <text x="783" y="176" font-weight="700">FileStateStore</text>
+      <text x="783" y="201">.ranvier-build/cache</text>
+    </g>
+  </g>
+  <g stroke="#3668a5" stroke-width="3" fill="none">
+    <path d="M208 94h19v35h19m-8-7 8 7-8 7"/>
+    <path d="M208 184h19v-31h19m-8-7 8 7-8 7"/>
+    <path d="M430 141h38m-9-7 9 7-9 7"/>
+    <path d="M652 128h19V94h19m-8-7 8 7-8 7"/>
+    <path d="M652 154h19v30h19m-8-7 8 7-8 7"/>
+  </g>
+</svg>
