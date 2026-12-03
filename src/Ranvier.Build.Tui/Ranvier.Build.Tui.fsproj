@@ -23,6 +23,8 @@
   <ItemGroup>
     <Compile Include="Themes.fs" />
     <Compile Include="Bridge.fs" />
+    <Compile Include="Telemetry.fs" />
+    <Compile Include="FormState.fs" />
     <None Include="../../LICENSE" Condition="Exists('../../LICENSE')" Pack="true" PackagePath="licenses/Ranvier.Build.Tui/" />
     <None Include="README.md" Condition="Exists('README.md')" Pack="true" PackagePath="/" />
     <None Include="../../brand/icon/ranvier-icon.png" Condition="Exists('../../brand/icon/ranvier-icon.png')" Pack="true" PackagePath="/" Visible="false" />

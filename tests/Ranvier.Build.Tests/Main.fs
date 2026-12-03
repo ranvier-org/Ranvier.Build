@@ -25,7 +25,8 @@ let allTests =
               CompilerNegativeTests.tests
               RecipesTests.tests
               ExtensionAndObserverTests.tests
-              TuiBridgeTests.tests ]
+              TuiBridgeTests.tests
+              TuiFormAndTelemetryTests.tests ]
     )
 
 [<EntryPoint>]

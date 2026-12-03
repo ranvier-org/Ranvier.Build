@@ -24,6 +24,7 @@
     <Compile Include="RecipesTests.fs" />
     <Compile Include="ExtensionAndObserverTests.fs" />
     <Compile Include="TuiBridgeTests.fs" />
+    <Compile Include="TuiFormAndTelemetryTests.fs" />
     <Compile Include="Main.fs" />
   </ItemGroup>
 
