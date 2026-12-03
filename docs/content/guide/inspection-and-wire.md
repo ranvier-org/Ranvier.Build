@@ -78,14 +78,18 @@ without mutating `Console.Out`:
 
 - On a **`StageCommand`**, detecting an agent defaults `--json` to `true` so coding agents receive
   structured `RunReportDoc` failure captures and stage timings instead of spinner frames.
+
 - On an **`ActionCommand`**, `Ranvier.Build` **never** enables unsolicited JSON trailers — plain CLI
   subcommands keep exact stdout fidelity unless you handle `--json` yourself.
+
 - Pass `--json false` on any invocation or set `RANVIER_BUILD_DISABLE_AI=1` in your shell to force
   human rendering inside an agent terminal.
+
 - When `Ranvier.Build.Tui` is mounted (`tui` / `tuiWith`) and an interactive `tui` session is open
   for the workspace, agent CLI invocations automatically forward over a local Unix domain socket
-  into the TUI's warm `BuildHost` while still returning single-line `RunReportDoc` JSON on `stdout`
-  (see [Interactive TUI and AI bridge](interactive-tui.md)).
+  into the TUI's warm `BuildHost` — returning single-line `RunReportDoc` JSON on `stdout` for
+  `StageCommand` runs while preserving plain `stdout` fidelity for `ActionCommand` runs (see
+  [Interactive TUI and AI bridge](interactive-tui.md)).
 
 ## Bidirectional `Ranvier.Wire` codecs
 

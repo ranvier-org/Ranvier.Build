@@ -58,9 +58,20 @@ not recursively launch nested TUI sessions.
 ## Workspace layout and tabs
 
 On wide terminals (`100` columns by `26` rows or larger, from documentation:
-`src/Ranvier.Build.Tui/Views.fs`), `TuiSession` arranges a persistent left `COMMANDS` tree, a
-four-tab center workspace (`4` tabs, from documentation: `src/Ranvier.Build.Tui/Views.fs`), a
-dynamic right `RUNS` sidebar whenever active or settled runs exist, and a telemetry status bar.
+`src/Ranvier.Build.Tui/Views.fs`), `TuiSession` arranges a top navigation bar, a two-column main
+workspace (`30`-cell left sidebar + flexible right pane, from documentation:
+`src/Ranvier.Build.Tui/Views.fs`) hosting `4` primary tabs (from documentation:
+`src/Ranvier.Build.Tui/Views.fs`), and a `2`-row telemetry status bar (from documentation:
+`src/Ranvier.Build.Tui/Views.fs`):
+
+- **Tabs `1`–`3` (`Configure`, `Explain`, `Output`)**: The left sidebar displays `COMMANDS` on top
+  and dynamically mounts `RUNS (N)` (`[Clear]`) **underneath `COMMANDS` at the bottom of the left
+  sidebar** whenever active or settled runs exist.
+
+- **Tab `4` (`Terminal`)**: `COMMANDS` hides automatically. When no runs are present, the left
+  sidebar closes completely so the PTY shell spans the full terminal width; when runs exist, the
+  left sidebar shows `RUNS (N)` (plus a `STAGES` summary list when viewport height is `18` rows or
+  taller, from documentation: `src/Ranvier.Build.Tui/Views.fs`) in place of `COMMANDS`.
 
 | Tab | Shortcut | Purpose |
 | --- | --- | --- |
@@ -70,9 +81,12 @@ dynamic right `RUNS` sidebar whenever active or settled runs exist, and a teleme
 | `4 Terminal` | `Alt+4` or `4` | Full-height interactive ConPTY / POSIX PTY shell (`pwsh`, `$SHELL`, or `ShellOverride`) hosted inside the workspace. |
 
 On compact viewports (`50` to `99` columns wide or `12` to `25` rows tall, from documentation:
-`src/Ranvier.Build.Tui/Views.fs`), the sidebars fold into toggleable `Commands` and `Runs` drawers.
-Below `50` columns or `12` rows (from documentation: `src/Ranvier.Build.Tui/Views.fs`), the view
-switches to a minimal resize prompt rather than clipping controls.
+`src/Ranvier.Build.Tui/Views.fs`), the left sidebar folds into collapsible top-strip `Cmd`
+(`▸ Cmd: ...`, omitted on `4 Terminal`) and `Runs` (`▸ Runs: ...`, shown when runs exist) drawers,
+and the status bar condenses to `1` row with a `[▴ Sys]` popup button (from documentation:
+`src/Ranvier.Build.Tui/Views.fs`). Below `50` columns or `12` rows (from documentation:
+`src/Ranvier.Build.Tui/Views.fs`), the view switches to a minimal resize prompt rather than clipping
+controls.
 
 ### Schema-driven form synthesis (`CommandFormStore`)
 

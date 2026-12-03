@@ -1,7 +1,9 @@
 (**
 ---
 title: End-to-end walkthrough
-description: A type-checked literate F# guide building a multi-command CLI with interactive TUI, incremental producers, disk caching, and wire report decoding
+description: >-
+  A type-checked literate F# guide building a multi-command CLI with interactive TUI, incremental
+  producers, disk caching, and wire report decoding
 order: 9
 ---
 *)
@@ -22,9 +24,13 @@ This page is a literate `.fsx` script type-checked against `Ranvier.Build.dll`,
 assemble a small tool `forge` that combines:
 
 1. Shared typed CLI options (`Opt` and `input { ... }`),
+
 2. A plain CLI subcommand (`ActionCommand`) with custom exit codes and secret-safe output,
+
 3. An early-cutoff `produceFirewall` rule shared across parallel stages,
+
 4. A file-stamped `Stage.cacheByFiles` build stage, and
+
 5. Interactive `tui` support plus programmatic invocation via `BuildHost` and `RunReportDoc.codec`.
 
 ## 1. Shared options and applicative bundles

@@ -85,11 +85,15 @@ Each `TuiSession` instance owns:
 dependency order:
 
 1. Disables `wakeCallback`, disposes the telemetry timer, and cancels `sessionStopCts`.
+
 2. Disposes `TuiBridgeServer` (closing and unlinking any owned Unix domain socket immediately).
+
 3. Cancels all in-flight run `CancellationTokenSource` tokens and waits up to `2,000` ms (from
    documentation: `src/Ranvier.Build.Tui/Session.fs`) for active run tasks to settle.
+
 4. Cancels and awaits `SubprocessSession.Close()` up to `2,000` ms (from documentation:
    `src/Ranvier.Build.Tui/Session.fs`) if a `4 Terminal` shell was started.
+
 5. Disposes the mounted `Ranvier.Terminal.View` tree and `session.Graph` under `uiGate`, then
    disposes `session.Host` if `ownsHost = true`.
 
@@ -142,11 +146,13 @@ and compute the `128`-bit `XxHash128` content digest of the active `.fsx` script
   (`UserRead | UserWrite`, from documentation: `src/Ranvier.Build.Tui/Bridge.fs`).
 
 - **Fingerprint-gated execution vs telemetry fallback**:
+
   - When `BridgeHello.EntryFingerprint = handler.EntryFingerprint`, the server replies with
     `ExecuteInTui`, runs the command against the TUI's warm `BuildHost` using the caller's `Cwd` and
     `Env` map without mutating process globals, streams `OutputChunk` frames back to the caller, and
     cancels `runCts` immediately (`ExitCode = 130`, from documentation:
     `src/Ranvier.Build.Tui/Bridge.fs`) if the client socket disconnects or sends `"cancel"`.
+
   - When fingerprints differ, the server replies with `TelemetryOnly runId` so the caller executes
     its modified script/binary in its own process and streams redacted stage/output events to the
     TUI, ending with a server `Ack` handshake.
