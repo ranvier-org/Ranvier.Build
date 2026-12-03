@@ -31,7 +31,9 @@ internal static class Program
                 Console.Out.Flush();
                 var sb = new StringBuilder();
 
-                if (!Console.IsInputRedirected)
+                // A Unix PTY carries bytes. Console.ReadKey can interpret Escape followed by
+                // another byte as a modified key, losing the literal Escape under test.
+                if (OperatingSystem.IsWindows() && !Console.IsInputRedirected)
                 {
                     while (true)
                     {
