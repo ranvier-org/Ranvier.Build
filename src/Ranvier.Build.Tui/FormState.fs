@@ -171,29 +171,44 @@ module private FormHelpers =
         : FieldControlModel =
         let safeText = if isNull text then "" else text
 
-        let effectiveIsSet =
-            if
-                not isRequired
-                && defaultVal.IsNone
-                && String.IsNullOrEmpty safeText
-                && (match kind with
-                    | InputValueKind.Integer
-                    | InputValueKind.Number
-                    | InputValueKind.File
-                    | InputValueKind.Directory -> true
-                    | _ -> false)
-            then
-                false
-            else
-                isSet
+        match defaultVal with
+        | Some dv when not isRequired && not isSet ->
+            let errOpt = validateScalarText flagOrName kind dv
+            ScalarInput (kind, dv, true, Some dv, errOpt)
+        | _ ->
+            let effectiveIsSet =
+                if
+                    not isRequired
+                    && defaultVal.IsNone
+                    && String.IsNullOrEmpty safeText
+                    && (match kind with
+                        | InputValueKind.Integer
+                        | InputValueKind.Number
+                        | InputValueKind.File
+                        | InputValueKind.Directory -> true
+                        | _ -> false)
+                then
+                    false
+                else
+                    isSet
 
-        let errOpt =
-            if not effectiveIsSet then
-                None
-            else
-                validateScalarText flagOrName kind safeText
+            let normalizedText =
+                if
+                    not effectiveIsSet
+                    && not isRequired
+                    && defaultVal.IsNone
+                then
+                    ""
+                else
+                    safeText
 
-        ScalarInput (kind, safeText, effectiveIsSet, defaultVal, errOpt)
+            let errOpt =
+                if not effectiveIsSet then
+                    None
+                else
+                    validateScalarText flagOrName kind normalizedText
+
+            ScalarInput (kind, normalizedText, effectiveIsSet, defaultVal, errOpt)
 
     let normalizeControl (field: FormField) (candidate: FieldControlModel) : FieldControlModel =
         match candidate with
@@ -315,7 +330,9 @@ module private FormHelpers =
             if field.Required then
                 field.Control
             else
-                ScalarInput (kind, "", false, defaultVal, None)
+                match defaultVal with
+                | Some dv -> normalizeScalarControl false field.FlagOrName kind dv true (Some dv)
+                | None -> ScalarInput (kind, "", false, None, None)
         | SingleChoice (choices, unsetAllowed, _, defaultVal) ->
             if unsetAllowed then
                 SingleChoice (choices, true, None, defaultVal)
@@ -978,18 +995,21 @@ type CommandFormStore(rootSchema: CommandSchema, excludedCommandNames: Set<strin
                 | MultiChoice (choices, selected, _) ->
                     if modified || f.Required then
                         let ordered = FormHelpers.orderMultiChoices choices selected
+                        emittedZeroOrMoreOption <- true
 
-                        for item in ordered do
-                            emittedZeroOrMoreOption <- true
-
-                            if not (String.IsNullOrEmpty item) && item[0] = '-' then
-                                execArgs.Add (f.FlagOrName + "=" + item)
-                                previewParts.Add (FormHelpers.quoteInlineFlagAssignment f.FlagOrName item)
-                            else
-                                execArgs.Add (f.FlagOrName)
-                                execArgs.Add (item)
-                                previewParts.Add (f.FlagOrName)
-                                previewParts.Add (FormHelpers.quotePreviewToken false item)
+                        if ordered.IsEmpty then
+                            execArgs.Add (f.FlagOrName)
+                            previewParts.Add (f.FlagOrName)
+                        else
+                            for item in ordered do
+                                if not (String.IsNullOrEmpty item) && item[0] = '-' then
+                                    execArgs.Add (f.FlagOrName + "=" + item)
+                                    previewParts.Add (FormHelpers.quoteInlineFlagAssignment f.FlagOrName item)
+                                else
+                                    execArgs.Add (f.FlagOrName)
+                                    execArgs.Add (item)
+                                    previewParts.Add (f.FlagOrName)
+                                    previewParts.Add (FormHelpers.quotePreviewToken false item)
 
                 | ScalarInput (_, text, isSet, _, _) ->
                     if isSet && (modified || f.Required) then
@@ -1000,17 +1020,21 @@ type CommandFormStore(rootSchema: CommandSchema, excludedCommandNames: Set<strin
 
                 | TokenList (items, _) ->
                     if modified || f.Required then
-                        for item in items do
-                            emittedZeroOrMoreOption <- true
+                        emittedZeroOrMoreOption <- true
 
-                            if not (String.IsNullOrEmpty item) && item[0] = '-' then
-                                execArgs.Add (f.FlagOrName + "=" + item)
-                                previewParts.Add (FormHelpers.quoteInlineFlagAssignment f.FlagOrName item)
-                            else
-                                execArgs.Add (f.FlagOrName)
-                                execArgs.Add (item)
-                                previewParts.Add (f.FlagOrName)
-                                previewParts.Add (FormHelpers.quotePreviewToken false item)
+                        if items.IsEmpty then
+                            execArgs.Add (f.FlagOrName)
+                            previewParts.Add (f.FlagOrName)
+                        else
+                            for item in items do
+                                if not (String.IsNullOrEmpty item) && item[0] = '-' then
+                                    execArgs.Add (f.FlagOrName + "=" + item)
+                                    previewParts.Add (FormHelpers.quoteInlineFlagAssignment f.FlagOrName item)
+                                else
+                                    execArgs.Add (f.FlagOrName)
+                                    execArgs.Add (item)
+                                    previewParts.Add (f.FlagOrName)
+                                    previewParts.Add (FormHelpers.quotePreviewToken false item)
 
                 | SecretInput (_, overrideValue) ->
                     // Never emit masked "***" from env default into ExecutionArgs; only emit explicit overrideValue!
@@ -1049,6 +1073,7 @@ type CommandFormStore(rootSchema: CommandSchema, excludedCommandNames: Set<strin
 
                 for i = 0 to lastActivePosIdx do
                     let pf = positionalFields[i]
+                    let countBefore = posExec.Count
 
                     match pf.Control with
                     | SecretInput (_, overrideVal) ->
@@ -1085,6 +1110,26 @@ type CommandFormStore(rootSchema: CommandSchema, excludedCommandNames: Set<strin
                         let v = if current then "true" else "false"
                         posExec.Add (v)
                         posPreview.Add (v)
+
+                    if
+                        i < lastActivePosIdx
+                        && posExec.Count = countBefore
+                    then
+                        let mutable alreadyReported = false
+
+                        for j = 0 to validationErrors.Count - 1 do
+                            let existingKey, _ = validationErrors[j]
+
+                            if String.Equals (existingKey, pf.FlagOrName, StringComparison.Ordinal) then
+                                alreadyReported <- true
+
+                        if not alreadyReported then
+                            validationErrors.Add (
+                                (pf.FlagOrName,
+                                 "Positional argument '"
+                                 + pf.FlagOrName
+                                 + "' must be provided explicitly before specifying subsequent positional arguments.")
+                            )
 
                 if posExec.Count > 0 then
                     let mutable anyDashPositional = false

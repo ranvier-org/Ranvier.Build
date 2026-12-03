@@ -427,7 +427,15 @@ module internal InputInternal =
                     opt.Required <- true
             | ExplicitDefault (compute, _)
             | ImplicitFallback (compute, _) ->
-                opt.DefaultValueFactory <- Func<ArgumentResult, 'T>(fun _ -> compute ())
+                opt.DefaultValueFactory <-
+                    match spec.CustomParser with
+                    | ValueSome parser when opt.Arity = ArgumentArity.ZeroOrMore ->
+                        Func<ArgumentResult, 'T>(fun ar ->
+                            match ar.Parent with
+                            | :? OptionResult as orRes when not orRes.Implicit && ar.Tokens.Count = 0 -> parser.Invoke (ar)
+                            | _ -> compute ())
+                    | _ -> Func<ArgumentResult, 'T>(fun _ -> compute ())
+
                 opt.Required <- spec.ExplicitlyRequired
 
             if spec.Recursive then

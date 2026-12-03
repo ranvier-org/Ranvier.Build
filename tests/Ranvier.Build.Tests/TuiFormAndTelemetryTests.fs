@@ -721,6 +721,253 @@ let private secretAndClearResetTests =
               match (findField (store.GetFields "pack") "--no-restore").Control with
               | BoolToggle (false, false) -> ()
               | other -> failtest $"Expected --no-restore restored to false, got {other}"
+          }
+
+          test "ClearField and unset UpdateField on defaulted ScalarInput restore schema default with ModifiedCount = 0 and matching CliApp.Invoke" {
+              let mutable observedCfg = ""
+              let mutable observedOffset = -999
+              let mutable observedTag: string option = None
+
+              let cfgOpt = Opt.string "--configuration" |> Opt.def "Release"
+              let offsetOpt = Opt.int "--offset" |> Opt.def 10
+              let tagOpt = Opt.stringOption "--tag"
+
+              let app =
+                  cli {
+                      cliName "def-scalar-cli"
+
+                      command "build" {
+                          let! c = cfgOpt
+                          and! o = offsetOpt
+                          and! t = tagOpt
+
+                          observedCfg <- c
+                          observedOffset <- o
+                          observedTag <- t
+                          return 0
+                      }
+                  }
+
+              let store = CommandFormStore ((app.BuildSchema ()).Command, Set.empty)
+
+              store.UpdateField "build" "--configuration" (function
+                  | ScalarInput (k, _, _, defV, _) -> ScalarInput (k, "Debug", true, defV, None)
+                  | other -> other)
+
+              store.UpdateField "build" "--offset" (function
+                  | ScalarInput (k, _, _, defV, _) -> ScalarInput (k, "42", true, defV, None)
+                  | other -> other)
+
+              store.UpdateField "build" "--tag" (function
+                  | ScalarInput (k, _, _, defV, _) -> ScalarInput (k, "rc2", true, defV, None)
+                  | other -> other)
+
+              Expect.equal (store.Synthesize "def-scalar-cli" "build").ModifiedCount 3 "Expected 3 modified fields"
+
+              // ClearField on defaulted "--configuration" restores ("Release", true, Some "Release", None) with 0 phantom modification
+              store.ClearField "build" "--configuration"
+
+              match (findField (store.GetFields "build") "--configuration").Control with
+              | ScalarInput (InputValueKind.String, "Release", true, Some "Release", None) -> ()
+              | other -> failtest $"Expected defaulted --configuration restored to ('Release', true, Some 'Release', None), got {other}"
+
+              // UpdateField setting isSet = false on defaulted "--offset" also restores ("10", true, Some "10", None)
+              store.UpdateField "build" "--offset" (function
+                  | ScalarInput (k, _, _, defV, _) -> ScalarInput (k, "", false, defV, None)
+                  | other -> other)
+
+              match (findField (store.GetFields "build") "--offset").Control with
+              | ScalarInput (InputValueKind.Integer, "10", true, Some "10", None) -> ()
+              | other -> failtest $"Expected defaulted --offset normalized to ('10', true, Some '10', None), got {other}"
+
+              // ClearField on truly unsettable "--tag" (defaultVal = None) keeps ("", false, None, None)
+              store.ClearField "build" "--tag"
+
+              match (findField (store.GetFields "build") "--tag").Control with
+              | ScalarInput (InputValueKind.String, "", false, None, None) -> ()
+              | other -> failtest $"Expected unsettable --tag cleared to ('', false, None, None), got {other}"
+
+              let synth = store.Synthesize "def-scalar-cli" "build"
+              Expect.equal synth.ModifiedCount 0 "Expected ModifiedCount = 0 after clearing defaulted and unsettable scalars"
+              Expect.equal synth.ExecutionArgs [| "build" |] "Expected bare command path when all fields match defaults"
+
+              let res = app.Invoke (synth.ExecutionArgs)
+              Expect.equal res.ExitCode 0 "Expected Invoke to succeed"
+              Expect.equal
+                  (observedCfg, observedOffset, observedTag)
+                  ("Release", 10, None)
+                  "Expected resolved CLI values to match restored form defaults"
+          }
+
+          test "Emptying defaulted MultiChoice and TokenList options synthesizes bare flags that override non-empty defaults to [] in CliApp.Invoke" {
+              let mutable observedProjects: string list = [ "UNSET" ]
+              let mutable observedChecks: CheckTarget list = [ Tui ]
+              let mutable observedTarget = ""
+
+              let projectsOpt =
+                  Opt.strings "--project"
+                  |> Opt.def [ "a.fsproj"; "b.fsproj" ]
+              let checksOpt =
+                  Opt.manyChoices "--check" [ "core", Core; "dag", Dag; "tui", Tui ]
+                  |> Opt.def [ Core; Dag ]
+              let targetArg = Arg.string "target" |> Arg.def "all"
+
+              let app =
+                  cli {
+                      cliName "empty-multi-cli"
+
+                      command "test" {
+                          let! p = projectsOpt
+                          and! c = checksOpt
+                          and! t = targetArg
+
+                          observedProjects <- p
+                          observedChecks <- c
+                          observedTarget <- t
+                          return 0
+                      }
+                  }
+
+              let store = CommandFormStore ((app.BuildSchema ()).Command, Set.empty)
+
+              // Baseline unmodified run uses non-empty defaults
+              let initSynth = store.Synthesize "empty-multi-cli" "test"
+              Expect.equal initSynth.ModifiedCount 0 "Expected ModifiedCount = 0 initially"
+              let initRes = app.Invoke (initSynth.ExecutionArgs)
+              Expect.equal initRes.ExitCode 0 "Expected baseline Invoke to succeed"
+              Expect.equal
+                  (observedProjects, observedChecks, observedTarget)
+                  ([ "a.fsproj"; "b.fsproj" ], [ Core; Dag ], "all")
+                  "Expected baseline defaults"
+
+              // Deselect all items on --check and empty --project via UpdateField (plus set positional target to verify '--' separation!)
+              store.UpdateField "test" "--project" (function
+                  | TokenList (_, defItems) -> TokenList ([], defItems)
+                  | other -> other)
+
+              store.UpdateField "test" "--check" (function
+                  | MultiChoice (cs, _, defSet) -> MultiChoice (cs, Set.empty, defSet)
+                  | other -> other)
+
+              store.UpdateField "test" "target" (function
+                  | ScalarInput (k, _, _, defV, _) -> ScalarInput (k, "unit", true, defV, None)
+                  | other -> other)
+
+              let emptySynth = store.Synthesize "empty-multi-cli" "test"
+              Expect.isEmpty emptySynth.ValidationErrors "Expected zero validation errors when emptying optional MultiChoice/TokenList"
+              Expect.equal emptySynth.ModifiedCount 3 "Expected 3 modified fields"
+              Expect.contains emptySynth.ExecutionArgs "--project" "Expected bare --project flag in ExecutionArgs"
+              Expect.contains emptySynth.ExecutionArgs "--check" "Expected bare --check flag in ExecutionArgs"
+
+              use errW = new StringWriter (NewLine = "\n")
+              let emptyRes = app.Invoke (emptySynth.ExecutionArgs, error = errW)
+              Expect.equal emptyRes.ExitCode 0 $"Expected Invoke with bare multi-value flags to succeed, stderr: {errW}"
+              Expect.equal observedProjects [] "Expected bare --project to override non-empty default to []"
+              Expect.equal observedChecks [] "Expected bare --check to override non-empty default to []"
+              Expect.equal observedTarget "unit" "Expected positional 'target' preserved after bare ZeroOrMore flags"
+
+              // ResetCommand restores non-empty defaults, and ClearField (Ctrl+U) also clears defaulted MultiChoice/TokenList to []
+              store.ResetCommand "test"
+              Expect.equal (store.Synthesize "empty-multi-cli" "test").ModifiedCount 0 "Expected ModifiedCount = 0 after ResetCommand"
+              store.ClearField "test" "--project"
+              store.ClearField "test" "--check"
+              let clearMultiSynth = store.Synthesize "empty-multi-cli" "test"
+              Expect.equal clearMultiSynth.ModifiedCount 2 "Expected ModifiedCount = 2 after ClearField on defaulted MultiChoice/TokenList"
+              let clearMultiRes = app.Invoke (clearMultiSynth.ExecutionArgs, error = errW)
+              Expect.equal clearMultiRes.ExitCode 0 "Expected Invoke after ClearField on MultiChoice/TokenList to succeed"
+              Expect.equal
+                  (observedProjects, observedChecks, observedTarget)
+                  ([], [], "all")
+                  "Expected ClearField to override both list defaults to []"
+          }
+
+          test "Zero-token earlier positional slots produce ValidationErrors instead of shifting later positional arguments in Synthesize" {
+              // Case A: Unset optional ScalarInput at slot 0 before set optional ScalarInput at slot 1
+              let mutable observedPair: (string option * string option) = (None, None)
+              let firstArg = Arg.stringOption "first"
+              let secondArg = Arg.stringOption "second"
+
+              let pairApp =
+                  cli {
+                      cliName "pos-cli"
+
+                      command "copy" {
+                          let! a = firstArg
+                          and! b = secondArg
+                          observedPair <- (a, b)
+                          return 0
+                      }
+                  }
+
+              let pairStore = CommandFormStore ((pairApp.BuildSchema ()).Command, Set.empty)
+
+              pairStore.UpdateField "copy" "second" (function
+                  | ScalarInput (k, _, _, defV, _) -> ScalarInput (k, "dest-only", true, defV, None)
+                  | other -> other)
+
+              let shiftedSynth = pairStore.Synthesize "pos-cli" "copy"
+              Expect.isTrue
+                  (shiftedSynth.ValidationErrors
+                   |> List.exists (fun (k, _) -> k = "first"))
+                  $"Expected ValidationErrors on 'first' when 'second' is set while 'first' is unset, got {shiftedSynth.ValidationErrors}"
+
+              // Setting 'first' resolves the positional gap and binds both slots accurately in CliApp.Invoke
+              pairStore.UpdateField "copy" "first" (function
+                  | ScalarInput (k, _, _, defV, _) -> ScalarInput (k, "src-val", true, defV, None)
+                  | other -> other)
+
+              let alignedSynth = pairStore.Synthesize "pos-cli" "copy"
+              Expect.isEmpty alignedSynth.ValidationErrors $"Expected zero ValidationErrors once 'first' is set, got {alignedSynth.ValidationErrors}"
+              let pairRes = pairApp.Invoke (alignedSynth.ExecutionArgs)
+              Expect.equal pairRes.ExitCode 0 "Expected aligned Invoke to succeed"
+              Expect.equal observedPair (Some "src-val", Some "dest-only") "Expected exact positional slot alignment"
+
+              // Case B: Unoverridden sensitive Arg at slot 0 (with masked default) before modified Arg at slot 1
+              let mutable observedSecPair = ("", "")
+              let secFirstArg =
+                  Arg.string "secret-token"
+                  |> Arg.def "masked-default-sec"
+                  |> Arg.sensitive
+              let regionArg = Arg.string "region" |> Arg.def "us-east"
+
+              let secApp =
+                  cli {
+                      cliName "sec-pos-cli"
+
+                      command "deploy" {
+                          let! tok = secFirstArg
+                          and! reg = regionArg
+                          observedSecPair <- (tok, reg)
+                          return 0
+                      }
+                  }
+
+              let secStore = CommandFormStore ((secApp.BuildSchema ()).Command, Set.empty)
+
+              secStore.UpdateField "deploy" "region" (function
+                  | ScalarInput (k, _, _, defV, _) -> ScalarInput (k, "eu-west", true, defV, None)
+                  | other -> other)
+
+              let unoverriddenSecSynth = secStore.Synthesize "sec-pos-cli" "deploy"
+              Expect.isTrue
+                  (unoverriddenSecSynth.ValidationErrors
+                   |> List.exists (fun (k, _) -> k = "secret-token"))
+                  $"Expected ValidationErrors on unoverridden 'secret-token' at slot 0 when slot 1 is modified, got {unoverriddenSecSynth.ValidationErrors}"
+
+              // Providing explicit override on slot 0 unblocks synthesis, masks DisplayPreview, and binds (tok, reg) without shifting
+              secStore.UpdateField "deploy" "secret-token" (function
+                  | SecretInput (hasEnv, _) -> SecretInput (hasEnv, Some "explicit-sec-value")
+                  | other -> other)
+
+              let validSecSynth = secStore.Synthesize "sec-pos-cli" "deploy"
+              Expect.isEmpty validSecSynth.ValidationErrors $"Expected zero ValidationErrors, got {validSecSynth.ValidationErrors}"
+              Expect.isFalse
+                  (validSecSynth.DisplayPreview.Contains ("explicit-sec-value", StringComparison.Ordinal))
+                  "Expected secret masked in DisplayPreview"
+
+              let secRes = secApp.Invoke (validSecSynth.ExecutionArgs)
+              Expect.equal secRes.ExitCode 0 "Expected deploy Invoke to succeed"
+              Expect.equal observedSecPair ("explicit-sec-value", "eu-west") "Expected slot 0 and slot 1 bound without shifting"
           } ]
 
 let private telemetryAndElideTests =
