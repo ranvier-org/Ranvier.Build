@@ -13,7 +13,7 @@
     <Description Condition="'$(RanvierTrace)' == 'true'">The traced build of Ranvier.Build.Recipes, built against Ranvier.Build.Traced.</Description>
     <PackageTags>build-system;recipes;dotnet;shipit;aot;ranvier;fsharp</PackageTags>
     <PackageReadmeFile Condition="Exists('$(MSBuildProjectDirectory)/README.md')">README.md</PackageReadmeFile>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <AssemblyVersion>0.0.0.0</AssemblyVersion>
     <RanvierAotClean>true</RanvierAotClean>
     <RanvierExactSiblingVersions>true</RanvierExactSiblingVersions>
