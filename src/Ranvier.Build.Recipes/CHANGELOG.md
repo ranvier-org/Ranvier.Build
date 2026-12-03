@@ -1,5 +1,5 @@
 ---
-last_commit_released: b0b60c8055de8be1a8be8e508020e523693e800d
+last_commit_released: c6b931368745c1780d8d290b1da409bc5e42be31
 include:
   - ../Ranvier.Build/
   - ../Ranvier.Build.Tui/
@@ -16,6 +16,18 @@ updaters:
 
 This changelog is generated from conventional commits by
 [EasyBuild.ShipIt](https://github.com/easybuild-org/EasyBuild.ShipIt).
+
+## 0.2.2 - 2026-12-03
+
+### 🐞 Bug Fixes
+
+* *(aot)* Remove double-hyphen XML comment in packaged Ranvier.Build.targets and test packed consumer ([c6b9313](https://github.com/ranvier-org/Ranvier.Build/commit/c6b931368745c1780d8d290b1da409bc5e42be31))
+
+### 🔗 Dependencies
+
+* `src/Ranvier.Build` updated to 0.2.2
+
+<strong><small>[View changes on Github](https://github.com/ranvier-org/Ranvier.Build/compare/b0b60c8055de8be1a8be8e508020e523693e800d..c6b931368745c1780d8d290b1da409bc5e42be31)</small></strong>
 
 ## 0.2.1 - 2026-12-03
 
