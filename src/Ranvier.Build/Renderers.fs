@@ -915,12 +915,15 @@ module private ObserverMasking =
             report.Nested
             |> List.map (maskScopeReport redactor) }
 
+[<NoEquality; NoComparison>]
+type private PtyStageStreamState = { Decoder: Decoder; Path: string list; Buffer: StringBuilder }
+
 [<Sealed>]
 type internal ObservingRunRenderer(inner: IRunRenderer, observer: IRunObserver, redactor: Redactor) =
     static let utf8NoBom = UTF8Encoding (encoderShouldEmitUTF8Identifier = false, throwOnInvalidBytes = false)
     let gate = obj ()
     let activeStack = ResizeArray<string>()
-    let ptyDecoders = Dictionary<string, Decoder * string list>(StringComparer.Ordinal)
+    let ptyStates = Dictionary<string, PtyStageStreamState>(StringComparer.Ordinal)
 
     let resolvePathForStageLocked (maskedStage: string) : string list =
         let mutable foundIdx = -1
@@ -942,17 +945,41 @@ type internal ObservingRunRenderer(inner: IRunRenderer, observer: IRunObserver, 
                   activeStack[j] ]
             @ [ maskedStage ]
 
-    let flushPtyDecoderLocked (rawStageName: string) : (string list * string) voption =
-        let mutable entry = Unchecked.defaultof<Decoder * string list>
+    let drainThroughLineBreakLocked (buf: StringBuilder) : string voption =
+        let mutable lastBreak = -1
+        let mutable i = buf.Length - 1
 
-        if ptyDecoders.TryGetValue (rawStageName, &entry) then
-            ptyDecoders.Remove (rawStageName) |> ignore
-            let decoder, path = entry
+        while i >= 0 && lastBreak < 0 do
+            let ch = buf[i]
+
+            if ch = '\n' || ch = '\r' then
+                lastBreak <- i
+
+            i <- i - 1
+
+        if lastBreak < 0 then
+            ValueNone
+        else
+            let len = lastBreak + 1
+            let segment = buf.ToString (0, len)
+            buf.Remove (0, len) |> ignore
+            ValueSome (redactor.Mask segment)
+
+    let flushPtyStageLocked (rawStageName: string) : (string list * string) voption =
+        let mutable state = Unchecked.defaultof<PtyStageStreamState>
+
+        if ptyStates.TryGetValue (rawStageName, &state) then
+            ptyStates.Remove (rawStageName) |> ignore
             let chars = Array.zeroCreate<char> 4
-            let written = decoder.GetChars (Array.empty, 0, 0, chars, 0, true)
+            let written = state.Decoder.GetChars (Array.empty, 0, 0, chars, 0, true)
 
             if written > 0 then
-                ValueSome (path, redactor.Mask (String (chars, 0, written)))
+                state.Buffer.Append (chars, 0, written) |> ignore
+
+            if state.Buffer.Length > 0 then
+                let remaining = state.Buffer.ToString ()
+                state.Buffer.Clear () |> ignore
+                ValueSome (state.Path, redactor.Mask remaining)
             else
                 ValueNone
         else
@@ -980,7 +1007,7 @@ type internal ObservingRunRenderer(inner: IRunRenderer, observer: IRunObserver, 
 
             let trailingPty =
                 lock gate (fun () ->
-                    let flushed = flushPtyDecoderLocked report.Name
+                    let flushed = flushPtyStageLocked report.Name
 
                     while activeStack.Count > max 0 depth do
                         activeStack.RemoveAt (activeStack.Count - 1)
@@ -1010,30 +1037,34 @@ type internal ObservingRunRenderer(inner: IRunRenderer, observer: IRunObserver, 
                 if not (isNull bytes) && bytes.Length > 0 then
                     let maskedStage = redactor.Mask stageName
 
-                    let path, decodedText =
+                    let path, readyOpt =
                         lock gate (fun () ->
                             let path = resolvePathForStageLocked maskedStage
-                            let mutable entry = Unchecked.defaultof<Decoder * string list>
+                            let mutable state = Unchecked.defaultof<PtyStageStreamState>
 
-                            if not (ptyDecoders.TryGetValue (stageName, &entry)) then
-                                entry <- (utf8NoBom.GetDecoder (), path)
-                                ptyDecoders[stageName] <- entry
+                            if not (ptyStates.TryGetValue (stageName, &state)) then
+                                state <- { Decoder = utf8NoBom.GetDecoder (); Path = path; Buffer = StringBuilder () }
+                                ptyStates[stageName] <- state
 
-                            let decoder, _ = entry
                             let maxChars = utf8NoBom.GetMaxCharCount (bytes.Length)
                             let chars = Array.zeroCreate<char> maxChars
-                            let written = decoder.GetChars (bytes, 0, bytes.Length, chars, 0, false)
-                            let text =
-                                if written > 0 then
-                                    redactor.Mask (String (chars, 0, written))
-                                else
-                                    ""
-                            path, text)
+                            let written = state.Decoder.GetChars (bytes, 0, bytes.Length, chars, 0, false)
 
-                    if decodedText.Length > 0 then
-                        observer.OnStageOutput (path, StdStream.Out, decodedText)
+                            if written > 0 then
+                                state.Buffer.Append (chars, 0, written) |> ignore
+
+                            path, drainThroughLineBreakLocked state.Buffer)
+
+                    match readyOpt with
+                    | ValueSome maskedText when maskedText.Length > 0 -> observer.OnStageOutput (path, StdStream.Out, maskedText)
+                    | _ -> ()
             | SubprocessOutputKind.StandardOutput
-            | SubprocessOutputKind.StandardError -> ()
+            | SubprocessOutputKind.StandardError ->
+                let flushedOpt = lock gate (fun () -> flushPtyStageLocked stageName)
+
+                match flushedOpt with
+                | ValueSome (ptyPath, text) when text.Length > 0 -> observer.OnStageOutput (ptyPath, StdStream.Out, text)
+                | _ -> ()
 
         member _.OnStageStreamLine stageName stream inParallel line =
             inner.OnStageStreamLine stageName stream inParallel line
@@ -1043,7 +1074,8 @@ type internal ObservingRunRenderer(inner: IRunRenderer, observer: IRunObserver, 
                 lock gate (fun () ->
                     let isPtyOut =
                         (stream = StdStream.Out
-                         && ptyDecoders.ContainsKey stageName)
+                         && ptyStates.ContainsKey stageName)
+
                     not isPtyOut, resolvePathForStageLocked maskedStage)
 
             if shouldEmit then
@@ -1059,7 +1091,23 @@ type internal ObservingRunRenderer(inner: IRunRenderer, observer: IRunObserver, 
 
         member _.OnWriteLine line =
             inner.OnWriteLine line
-            let path = lock gate (fun () -> List.ofSeq activeStack)
+
+            let pendingFlushes, path =
+                lock gate (fun () ->
+                    let keys = Seq.toArray ptyStates.Keys
+                    let flushed = ResizeArray<string list * string>()
+
+                    for k in keys do
+                        match flushPtyStageLocked k with
+                        | ValueSome pair -> flushed.Add pair
+                        | ValueNone -> ()
+
+                    flushed.ToArray (), List.ofSeq activeStack)
+
+            for ptyPath, text in pendingFlushes do
+                if text.Length > 0 then
+                    observer.OnStageOutput (ptyPath, StdStream.Out, text)
+
             let maskedLine = redactor.Mask (if isNull line then "" else line)
             observer.OnStageOutput (path, StdStream.Out, maskedLine + "\n")
 
@@ -1074,15 +1122,15 @@ type internal ObservingRunRenderer(inner: IRunRenderer, observer: IRunObserver, 
         member _.Dispose() =
             let pendingFlushes =
                 lock gate (fun () ->
-                    let keys = Seq.toArray ptyDecoders.Keys
+                    let keys = Seq.toArray ptyStates.Keys
                     let flushed = ResizeArray<string list * string>()
 
                     for k in keys do
-                        match flushPtyDecoderLocked k with
+                        match flushPtyStageLocked k with
                         | ValueSome pair -> flushed.Add pair
                         | ValueNone -> ()
 
-                    ptyDecoders.Clear ()
+                    ptyStates.Clear ()
                     activeStack.Clear ()
                     flushed.ToArray ())
 

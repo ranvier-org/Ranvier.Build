@@ -220,6 +220,86 @@ let private observerConcurrencyTests =
 
               checkObserverIsolation obsA "runA" "runB" secretA secretB
               checkObserverIsolation obsB "runB" "runA" secretB secretA
+          }
+
+          test
+              "ObservingRunRenderer buffers PTY TerminalOutput across split multibyte UTF-8 and split secrets without duplicating lines or dropping subsequent Redirected stdout" {
+              let utf8 = System.Text.UTF8Encoding (false)
+              let secret = "SECRET_PTY_TOKEN_42"
+              let redactor = Redactor ()
+              redactor.Register secret
+
+              use innerOut = new StringWriter (NewLine = "\n")
+              use innerErr = new StringWriter (NewLine = "\n")
+              let inner = new PlainRenderer (innerOut, innerErr, redactor, 80, false) :> IRunRenderer
+              let obs = RecordingObserver ()
+              use observing = new ObservingRunRenderer (inner, obs, redactor) :> IRunRenderer
+
+              observing.OnStageStart "compile" 0 VerboseOutput
+
+              // 1. Line 1: "progress 🚀 日 key=SECRET_PTY_TOKEN_42\r\n"
+              // Split 4-byte emoji 🚀 (F0 9F | 9A 80), 3-byte CJK 日 (E6 | 97 A5), and secret ("SECRET_PTY_" | "TOKEN_42\r\n")
+              let prefixBytes = utf8.GetBytes ("progress ")
+              let rocketBytes = utf8.GetBytes ("🚀") // 4 bytes
+              let spaceBytes = utf8.GetBytes (" ")
+              let cjkBytes = utf8.GetBytes ("日") // 3 bytes
+              let keyPrefixBytes = utf8.GetBytes (" key=SECRET_PTY_")
+              let keySuffixBytes = utf8.GetBytes ("TOKEN_42\r\n")
+
+              let chunk1 = Array.concat [ prefixBytes; rocketBytes[0..1] ]
+              let chunk2 = Array.concat [ rocketBytes[2..3]; spaceBytes; cjkBytes[0..0] ]
+              let chunk3 = Array.concat [ cjkBytes[1..2]; keyPrefixBytes ]
+              let chunk4 = keySuffixBytes
+
+              observing.OnStreamChunk "compile" SubprocessOutputKind.TerminalOutput chunk1
+              observing.OnStreamChunk "compile" SubprocessOutputKind.TerminalOutput chunk2
+              observing.OnStreamChunk "compile" SubprocessOutputKind.TerminalOutput chunk3
+              observing.OnStreamChunk "compile" SubprocessOutputKind.TerminalOutput chunk4
+              // Proc.fs also feeds TerminalOutput into stdoutAcc -> OnStageStreamLine; must NOT duplicate!
+              observing.OnStageStreamLine "compile" StdStream.Out false "progress 🚀 日 key=***"
+
+              // 2. Trailing partial PTY output (no \r or \n) with secret split across chunks before a redirected step
+              observing.OnStreamChunk "compile" SubprocessOutputKind.TerminalOutput (utf8.GetBytes ("tail=SECRET_PTY"))
+              observing.OnStreamChunk "compile" SubprocessOutputKind.TerminalOutput (utf8.GetBytes ("_TOKEN_42"))
+              observing.OnStageStreamLine "compile" StdStream.Out false "tail=***"
+
+              // 3. Subsequent Redirected step in the SAME stage ("compile"): Proc.fs emits StandardOutput chunk then OnStageStreamLine
+              let redirLine = $"redirected-after-pty {secret}"
+              observing.OnStreamChunk "compile" SubprocessOutputKind.StandardOutput (utf8.GetBytes (redirLine + "\n"))
+              observing.OnStageStreamLine "compile" StdStream.Out false (redactor.Mask redirLine)
+
+              // 4. Final PTY step with trailing partial secret flushed at OnStageComplete
+              observing.OnStreamChunk "compile" SubprocessOutputKind.TerminalOutput (utf8.GetBytes ("final-tail SECRET_"))
+              observing.OnStreamChunk "compile" SubprocessOutputKind.TerminalOutput (utf8.GetBytes ("PTY_TOKEN_42"))
+              observing.OnStageStreamLine "compile" StdStream.Out false "final-tail ***"
+
+              let report: ScopeReport =
+                  { Name = "compile"
+                    Outcome = StageOutcome.Succeeded
+                    Propagates = true
+                    Elapsed = TimeSpan.FromMilliseconds 12.0
+                    Failures = []
+                    Nested = [] }
+
+              observing.OnStageComplete report 0 VerboseOutput
+
+              let combined =
+                  obs.Outputs
+                  |> List.map (fun (_, _, txt) -> txt)
+                  |> String.concat ""
+
+              Expect.isFalse (combined.Contains ("\uFFFD", StringComparison.Ordinal)) $"Expected zero UTF-8 replacement chars, got: {combined}"
+              Expect.isFalse (combined.Contains (secret, StringComparison.Ordinal)) $"Expected full secret redacted, got: {combined}"
+              Expect.isFalse (combined.Contains ("SECRET_PTY", StringComparison.Ordinal)) $"Expected split secret prefix redacted, got: {combined}"
+              Expect.isFalse (combined.Contains ("TOKEN_42", StringComparison.Ordinal)) $"Expected split secret suffix redacted, got: {combined}"
+
+              let expectedPieces =
+                  [ [ "compile" ], StdStream.Out, "progress 🚀 日 key=***\r\n"
+                    [ "compile" ], StdStream.Out, "tail=***"
+                    [ "compile" ], StdStream.Out, "redirected-after-pty ***\n"
+                    [ "compile" ], StdStream.Out, "final-tail ***" ]
+
+              Expect.equal obs.Outputs expectedPieces "Expected exact redacted PTY chunks + preserved redirected stdout without duplicates"
           } ]
 
 let private extensionTests =
