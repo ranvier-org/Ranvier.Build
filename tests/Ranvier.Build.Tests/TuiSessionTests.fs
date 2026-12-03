@@ -713,5 +713,292 @@ let private themeAndResponsiveTests =
                   Expect.stringContains tinyText "10" "Expected height 10 in ultra-small notice")
           } ]
 
+let private fixRound1RegressionTests =
+    testList
+        "fix-round-1"
+        [ test
+              "Bridged ExecuteInTui masks Opt.sensitive (--pin/-p), env-backed Opt.sensitive defaults, and Arg.sensitive positional credentials in RUNS and 3 Output while delivering exact secrets" {
+              withTempDir "sec-bridge" (fun tmp ->
+                  let sockPath = Path.Combine (tmp, "sec.sock")
+                  let received = ref ("", None, "", "")
+
+                  let pinOpt =
+                      Opt.string "--pin"
+                      |> Opt.alias "-p"
+                      |> Opt.sensitive
+
+                  let envAuthOpt =
+                      Opt.stringOption "--auth-code"
+                      |> Opt.defFromEnv "VAULT_AUTH_ENV"
+                      |> Opt.sensitive
+
+                  let noteOpt = Opt.string "--note" |> Opt.def "plain"
+                  let credArg = Arg.string "cred" |> Arg.sensitive
+
+                  let opts = { TuiOptions.Default with SocketPathOverride = Some sockPath; EntryFingerprintOverride = Some "fp-sec-v1" }
+
+                  let app =
+                      cli {
+                          cliName "vault"
+                          workdir tmp
+                          tuiWith (fun _ -> opts)
+
+                          command "deploy" {
+                              stage "ship" {
+                                  let! pin = pinOpt
+                                  and! envAuth = envAuthOpt
+                                  and! note = noteOpt
+                                  and! cred = credArg
+
+                                  proc { received.Value <- (pin, envAuth, note, cred) }
+                              }
+                          }
+                      }
+
+                  use session = TuiSession.CreateHeadless (app, options = opts, initialWidth = 124, initialHeight = 35)
+                  let frame = Frame.create 124 35
+                  session.RenderFrame (frame) |> ignore
+
+                  let rawPin = "PIN_SECRET_90210"
+                  let rawEnvAuth = "ENV_AUTH_SECRET_7744"
+                  let rawCred = "POS_CRED_SECRET_5511"
+
+                  use aiOut = new StringWriter (NewLine = "\n")
+                  let res =
+                      app.Invoke (
+                          [ "deploy"; "-p"; rawPin; "--note"; "tag-" + rawEnvAuth; rawCred ],
+                          output = aiOut,
+                          envReader = mapEnv [ "CLAUDECODE", "1"; "VAULT_AUTH_ENV", rawEnvAuth ]
+                      )
+
+                  Expect.equal res.ExitCode 0 "Expected bridged deploy command to succeed"
+                  Expect.equal
+                      received.Value
+                      (rawPin, Some rawEnvAuth, "tag-" + rawEnvAuth, rawCred)
+                      "Expected exact unmasked secrets delivered to stage execution"
+
+                  // Check RUNS sidebar on ConfigureTab
+                  session.RenderFrame (frame) |> ignore
+                  let configWithRunsText = frameText frame
+                  Expect.stringContains configWithRunsText "RUNS (1)" "Expected RUNS (1) visible"
+                  Expect.stringContains configWithRunsText "deploy -p ***" "Expected masked -p *** directly visible in RUNS row"
+                  Expect.isFalse (configWithRunsText.Contains (rawPin, StringComparison.Ordinal)) "RUNS must not leak --pin/-p Opt.sensitive value"
+                  Expect.isFalse
+                      (configWithRunsText.Contains (rawEnvAuth, StringComparison.Ordinal))
+                      "RUNS must not leak env-backed Opt.sensitive value"
+                  Expect.isFalse
+                      (configWithRunsText.Contains (rawCred, StringComparison.Ordinal))
+                      "RUNS must not leak Arg.sensitive positional value"
+
+                  // Check 3 Output header and body
+                  session.Dispatch (altChar '3') |> ignore
+                  session.RenderFrame (frame) |> ignore
+                  let outputTabText = frameText frame
+                  Expect.isFalse (outputTabText.Contains (rawPin, StringComparison.Ordinal)) "3 Output must not leak --pin/-p Opt.sensitive value"
+                  Expect.isFalse
+                      (outputTabText.Contains (rawEnvAuth, StringComparison.Ordinal))
+                      "3 Output must not leak env-backed Opt.sensitive value"
+                  Expect.isFalse (outputTabText.Contains (rawCred, StringComparison.Ordinal)) "3 Output must not leak Arg.sensitive positional value"
+                  Expect.stringContains
+                      outputTabText
+                      "deploy -p *** --note tag-*** ***"
+                      "Expected all Opt.sensitive, env-backed default, and Arg.sensitive values masked in 3 Output header")
+          }
+
+          test
+              "3 Output surfaces Proc.fail diagnostics, renders human-readable bypassed AI runs without raw JSON, filters logs on stage row click, and shows stage summary on 4 Terminal" {
+              withTempDir "out-stages" (fun tmp ->
+                  let sockPath = Path.Combine (tmp, "stages.sock")
+                  let probeDll = ChildProbePath.resolve ()
+
+                  let opts =
+                      { TuiOptions.Default with
+                          SocketPathOverride = Some sockPath
+                          EntryFingerprintOverride = Some "fp-stages-v1"
+                          ShellOverride = Some ("dotnet", [ probeDll; "--interactive-echo" ]) }
+
+                  let app =
+                      cli {
+                          cliName "demo"
+                          workdir tmp
+                          tuiWith (fun _ -> opts)
+
+                          command "broken" { stage "migrate-db" { proc { return! Proc.fail "migration checksum mismatch 409" } } }
+
+                          command "bypassed" {
+                              stage "already-warm" {
+                                  Stage.when' (false, "already up to date")
+                                  proc { return () }
+                              }
+                          }
+
+                          command "multi" {
+                              stage "alpha-stage" {
+                                  proc {
+                                      let! ctx = Proc.context
+                                      ctx.WriteLine ("ALPHA_UNIQUE_LOG_LINE")
+                                  }
+                              }
+
+                              stage "beta-stage" {
+                                  proc {
+                                      let! ctx = Proc.context
+                                      ctx.WriteLine ("BETA_UNIQUE_LOG_LINE")
+                                  }
+                              }
+                          }
+                      }
+
+                  use session = TuiSession.CreateHeadless (app, options = opts, initialWidth = 124, initialHeight = 35)
+                  let frame = Frame.create 124 35
+                  session.RenderFrame (frame) |> ignore
+
+                  // (a) Stage failing via Proc.fail surfaces its failure reason in 3 Output
+                  Expect.isSome (session.StartCommandRun "broken") "Expected broken run to start"
+                  waitUntil
+                      5000
+                      (fun () -> session.RenderFrame (frame) |> ignore)
+                      (fun () ->
+                          session.ActiveRunCount = 0
+                          && session.TotalRunCount = 1)
+                      "broken run settled"
+                  session.Dispatch (altChar '3') |> ignore
+                  session.RenderFrame (frame) |> ignore
+                  Expect.stringContains (frameText frame) "migration checksum mismatch 409" "Expected Proc.fail diagnostic message in 3 Output"
+
+                  // (b) All-skipped/bypassed bridged AI StageCommand returns JSON to AI caller without leaking raw JSON into 3 Output
+                  use aiOut = new StringWriter (NewLine = "\n")
+                  let aiRes = app.Invoke ([ "bypassed" ], output = aiOut, envReader = mapEnv [ "CLAUDECODE", "1" ])
+                  Expect.equal aiRes.ExitCode 0 "Expected bypassed AI run exit 0"
+                  match RunReportDoc.codec.Decode (aiOut.ToString().Trim()) with
+                  | Error err -> failtest $"Expected valid RunReportDoc JSON on AI stdout, got {err.Message}"
+                  | Ok doc -> Expect.equal doc.Stages[0].Name "already-warm" "Expected already-warm stage in AI JSON report"
+
+                  session.RenderFrame (frame) |> ignore
+                  let bypassedOutputText = frameText frame
+                  Expect.isFalse
+                      (bypassedOutputText.Contains ("\"formatVersion\"", StringComparison.Ordinal))
+                      "3 Output must not leak raw RunReportDoc JSON on bypassed AI run"
+                  Expect.stringContains bypassedOutputText "already up to date" "Expected human-readable skip reason in 3 Output"
+
+                  // (c) Clickable stage rows in 3 Output filter to that stage's log and toggle back to all stages
+                  Expect.isSome (session.StartCommandRun "multi") "Expected multi run to start"
+                  waitUntil
+                      5000
+                      (fun () -> session.RenderFrame (frame) |> ignore)
+                      (fun () ->
+                          session.ActiveRunCount = 0
+                          && session.TotalRunCount = 3)
+                      "multi run settled"
+                  session.Dispatch (altChar '3') |> ignore
+                  session.RenderFrame (frame) |> ignore
+                  let fullMultiText = frameText frame
+                  Expect.stringContains fullMultiText "ALPHA_UNIQUE_LOG_LINE" "Expected alpha stage log visible initially"
+                  Expect.stringContains fullMultiText "BETA_UNIQUE_LOG_LINE" "Expected beta stage log visible initially"
+
+                  match tryFindSubstringCoords frame "beta-stage" with
+                  | Some (struct (bx, by)) ->
+                      for ev in clickAt (bx + 1) by do
+                          session.Dispatch (ev) |> ignore
+                      session.RenderFrame (frame) |> ignore
+                      let filteredBetaText = frameText frame
+                      Expect.stringContains filteredBetaText "BETA_UNIQUE_LOG_LINE" "Expected beta stage log visible when filtered to beta-stage"
+                      Expect.isFalse
+                          (filteredBetaText.Contains ("ALPHA_UNIQUE_LOG_LINE", StringComparison.Ordinal))
+                          "Expected alpha stage log hidden when filtered to beta-stage"
+
+                      // Click beta-stage again to toggle back to all stages
+                      match tryFindSubstringCoords frame "beta-stage" with
+                      | Some (struct (bx2, by2)) ->
+                          for ev in clickAt (bx2 + 1) by2 do
+                              session.Dispatch (ev) |> ignore
+                      | None -> failtest "Expected beta-stage row still visible while filtered"
+
+                      session.RenderFrame (frame) |> ignore
+                      let unfilteredText = frameText frame
+                      Expect.stringContains
+                          unfilteredText
+                          "ALPHA_UNIQUE_LOG_LINE"
+                          "Expected alpha stage log restored after toggling stage filter off"
+                      Expect.stringContains
+                          unfilteredText
+                          "BETA_UNIQUE_LOG_LINE"
+                          "Expected beta stage log still visible after toggling stage filter off"
+                  | None -> failtest $"Expected clickable 'beta-stage' row in 3 Output:\n{fullMultiText}"
+
+                  // (d) 4 Terminal in Wide mode shows highlighted run's stage summary beneath RUNS
+                  session.Dispatch (altChar '4') |> ignore
+                  session.RenderFrame (frame) |> ignore
+                  let termWithStagesText = frameText frame
+                  Expect.stringContains termWithStagesText "RUNS (" "Expected RUNS sidebar on 4 Terminal"
+                  Expect.stringContains termWithStagesText "alpha-stage" "Expected alpha-stage in 4 Terminal RUNS stage summary"
+                  Expect.stringContains termWithStagesText "beta-stage" "Expected beta-stage in 4 Terminal RUNS stage summary"
+                  Expect.isFalse (termWithStagesText.Contains ("COMMANDS", StringComparison.Ordinal)) "COMMANDS must stay hidden on 4 Terminal")
+          }
+
+          test
+              "Focusing text input on 1 Configure then switching tabs via Alt+2, Ctrl+E, or Ctrl+R allows bare '1'..'4' to switch tabs on first keypress" {
+              withTempDir "focus-tab" (fun tmp ->
+                  let noteOpt = Opt.string "--note" |> Opt.def "editable"
+                  let opts = { TuiOptions.Default with BridgePolicy = TuiBridgePolicy.Disabled }
+
+                  let app =
+                      cli {
+                          cliName "demo"
+                          workdir tmp
+                          tuiWith (fun _ -> opts)
+
+                          command "task" {
+                              stage "step" {
+                                  let! _ = noteOpt
+                                  proc { return () }
+                              }
+                          }
+                      }
+
+                  use session = TuiSession.CreateHeadless (app, options = opts, initialWidth = 124, initialHeight = 35)
+                  let frame = Frame.create 124 35
+                  session.RenderFrame (frame) |> ignore
+
+                  let focusNoteInput () =
+                      session.Dispatch (altChar '1') |> ignore
+                      session.RenderFrame (frame) |> ignore
+                      match tryFindSubstringCoords frame "editable" with
+                      | Some (struct (nx, ny)) ->
+                          for ev in clickAt nx ny do
+                              session.Dispatch (ev) |> ignore
+                          session.Dispatch (charKey 'z') |> ignore
+                          session.RenderFrame (frame) |> ignore
+                      | None -> failtest $"Expected 'editable' text input on 1 Configure:\n{frameText frame}"
+
+                  // 1. Focus input -> Alt+2 -> first bare '1' immediately switches back to ConfigureTab
+                  focusNoteInput ()
+                  session.Dispatch (altChar '2') |> ignore
+                  Expect.equal session.ActiveTab.Peek TuiTab.ExplainTab "Expected ExplainTab after Alt+2"
+                  session.Dispatch (charKey '1') |> ignore
+                  Expect.equal session.ActiveTab.Peek TuiTab.ConfigureTab "First bare '1' after Alt+2 must switch to ConfigureTab"
+
+                  // 2. Focus input -> Ctrl+E -> first bare '3' immediately switches to OutputTab
+                  focusNoteInput ()
+                  session.Dispatch (ctrlChar 'e') |> ignore
+                  Expect.equal session.ActiveTab.Peek TuiTab.ExplainTab "Expected ExplainTab after Ctrl+E"
+                  session.Dispatch (charKey '3') |> ignore
+                  Expect.equal session.ActiveTab.Peek TuiTab.OutputTab "First bare '3' after Ctrl+E must switch to OutputTab"
+
+                  // 3. Focus input -> Ctrl+R -> first bare '2' immediately switches to ExplainTab
+                  focusNoteInput ()
+                  session.Dispatch (ctrlChar 'r') |> ignore
+                  Expect.equal session.ActiveTab.Peek TuiTab.OutputTab "Expected OutputTab after Ctrl+R"
+                  session.Dispatch (charKey '2') |> ignore
+                  Expect.equal session.ActiveTab.Peek TuiTab.ExplainTab "First bare '2' after Ctrl+R must switch to ExplainTab")
+          } ]
+
 let tests =
-    testList "TuiSession" [ syntaxAndBridgeTests; dynamicRunsTests; terminalTabTests; vimSafeEscAndQuitTests; themeAndResponsiveTests ]
+    testList
+        "TuiSession"
+        [ syntaxAndBridgeTests
+          dynamicRunsTests
+          terminalTabTests
+          vimSafeEscAndQuitTests
+          themeAndResponsiveTests
+          fixRound1RegressionTests ]

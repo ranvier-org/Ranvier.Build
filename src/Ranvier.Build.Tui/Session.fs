@@ -72,6 +72,7 @@ type private SessionSignals =
       SettledRunRev: Signal<int>
       Runs: Signal<TuiRunSummary array>
       SelectedRunId: Signal<int64 option>
+      SelectedStageFilter: Signal<string option>
       SelectedRunOutput: Signal<OutputSnapshot>
       SelectedRunOffset: Signal<int>
       SpinnerTick: Signal<int>
@@ -93,6 +94,8 @@ type private MutableRunRecord =
       Origin: RemoteRunOrigin
       CommandSummary: string
       Buffer: OutputBuffer
+      StageBuffers: Dictionary<string, OutputBuffer>
+      StartedStageKeys: HashSet<string>
       mutable BufferWidth: int
       mutable BufferHeight: int
       mutable OutputDirty: bool
@@ -105,6 +108,98 @@ type private MutableRunRecord =
       mutable Outcome: StageOutcome voption }
 
 module private SessionHelpers =
+    let isValidStageCommandInvocation (app: CliApp) (rootSchema: CommandSchema) (rawArgs: string[]) : bool =
+        let safeArgs = if isNull rawArgs then Array.empty else rawArgs
+        let pr = app.RootCommand.Parse (safeArgs)
+
+        if pr.Errors.Count > 0 || isNull pr.CommandResult then
+            false
+        else
+            let targetCmd = pr.CommandResult.Command
+            let stack = Stack<System.CommandLine.Command * CommandSchema>()
+            stack.Push ((app.RootCommand :> System.CommandLine.Command, rootSchema))
+            let mutable matchedKind: CommandKind voption = ValueNone
+
+            while stack.Count > 0 && matchedKind.IsNone do
+                let sclCmd, schema = stack.Pop ()
+
+                if obj.ReferenceEquals (sclCmd, targetCmd) then
+                    if
+                        obj.ReferenceEquals (sclCmd, app.RootCommand)
+                        && schema.Kind = CommandKind.Group
+                    then
+                        match
+                            schema.Subcommands
+                            |> List.tryFind (fun s -> String.Equals (s.Name, "default", StringComparison.Ordinal))
+                        with
+                        | Some defSub -> matchedKind <- ValueSome defSub.Kind
+                        | None -> matchedKind <- ValueSome schema.Kind
+                    else
+                        matchedKind <- ValueSome schema.Kind
+                else
+                    for subSchema in schema.Subcommands do
+                        for sclSub in sclCmd.Subcommands do
+                            if String.Equals (sclSub.Name, subSchema.Name, StringComparison.Ordinal) then
+                                stack.Push ((sclSub, subSchema))
+
+            matchedKind = ValueSome CommandKind.Stages
+
+    let formatStageBypassedLine (redactor: Redactor) (stageName: string) (outcome: StageOutcome) : string =
+        let maskedName = redactor.Mask stageName
+
+        match outcome with
+        | StageOutcome.Cached MemoryCache -> "◆ " + maskedName + " — cached (memory)\n"
+        | StageOutcome.Cached DiskCache -> "◆ " + maskedName + " — cached (disk)\n"
+        | StageOutcome.Skipped ValueNone -> "↷ " + maskedName + " — skipped\n"
+        | StageOutcome.Skipped (ValueSome reason) ->
+            "↷ "
+            + maskedName
+            + " — skipped ("
+            + redactor.Mask reason
+            + ")\n"
+        | StageOutcome.Cancelled -> "– " + maskedName + " — cancelled\n"
+        | StageOutcome.Failed -> "✗ " + maskedName + " — failed\n"
+        | StageOutcome.Succeeded -> "✓ " + maskedName + "\n"
+
+    let formatFailureDiagnostic (redactor: Redactor) (fk: FailureKind) : string =
+        match fk with
+        | FailureKind.ExitCode (cmdText, code, captureOpt) ->
+            let baseLine =
+                "Command exited with code "
+                + code.ToString (CultureInfo.InvariantCulture)
+                + ": "
+                + redactor.Mask cmdText
+
+            match captureOpt with
+            | ValueSome (cap: ProcCapture) when not (String.IsNullOrWhiteSpace cap.Stderr) ->
+                baseLine
+                + "\n"
+                + redactor.Mask (cap.Stderr.TrimEnd ('\r', '\n'))
+            | _ -> baseLine
+        | FailureKind.StartFailed (cmdText, msg) ->
+            "Failed to start '"
+            + redactor.Mask cmdText
+            + "': "
+            + redactor.Mask msg
+        | FailureKind.TimedOut (lbl, budget) ->
+            "'"
+            + redactor.Mask lbl
+            + "' timed out after "
+            + Views.formatMillisecondsCompact budget.TotalMilliseconds
+            + "."
+        | FailureKind.DecodeError (cmdText, msg, _) ->
+            "Failed to decode output of '"
+            + redactor.Mask cmdText
+            + "': "
+            + redactor.Mask msg
+        | FailureKind.Reported msg -> redactor.Mask (if isNull msg then "Stage failed." else msg)
+        | FailureKind.ExceptionRaised ex ->
+            let raw =
+                if isNull ex || isNull ex.Message then
+                    "Unhandled exception"
+                else
+                    ex.Message
+            redactor.Mask raw
     let resolveVersionLabel (explicitOpt: string option) : string =
         match explicitOpt with
         | Some v when not (String.IsNullOrWhiteSpace v) -> v.Trim ()
@@ -390,6 +485,7 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
               SettledRunRev = createSignal 0
               Runs = createSignal ([||]: TuiRunSummary array)
               SelectedRunId = createSignal (None: int64 option)
+              SelectedStageFilter = createSignal (None: string option)
               SelectedRunOutput = createSignal (OutputBuffer.snapshot 0 emptyRunBuffer)
               SelectedRunOffset = createSignal 0
               SpinnerTick = createSignal 0
@@ -416,6 +512,7 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
     let settledRunRevSig = sigs.SettledRunRev
     let runsSig = sigs.Runs
     let selectedRunIdSig = sigs.SelectedRunId
+    let selectedStageFilterSig = sigs.SelectedStageFilter
     let selectedRunOutputSig = sigs.SelectedRunOutput
     let selectedRunOffsetSig = sigs.SelectedRunOffset
     let spinnerTickSig = sigs.SpinnerTick
@@ -435,6 +532,7 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
     let mutable lastTickStopwatch = Stopwatch.StartNew ()
     let mutable spinnerAccumMs = 0.0
     let mutable lastDisplayedRunId: int64 option = None
+    let mutable lastDisplayedStageFilter: string option = None
 
     let publishRunsSnapshotOnGraph () =
         let arr = Array.init runRecords.Count (fun i -> SessionHelpers.toSummary runRecords[i])
@@ -646,6 +744,29 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                     |> ignore
                 | _ -> ()
 
+    let getOrCreateStageBufferOnGraph (recItem: MutableRunRecord) (stageKey: string) : OutputBuffer =
+        let mutable existing = Unchecked.defaultof<OutputBuffer>
+
+        if recItem.StageBuffers.TryGetValue (stageKey, &existing) then
+            existing
+        else
+            let created = OutputBuffer.create (max 1 recItem.BufferWidth) (max 1 recItem.BufferHeight) 1000
+            recItem.StageBuffers[stageKey] <- created
+            created
+
+    let feedStageChainBuffersOnGraph (recItem: MutableRunRecord) (stagePath: string list) (text: string) =
+        if not stagePath.IsEmpty then
+            let mutable prefix = ""
+
+            for seg in stagePath do
+                prefix <-
+                    if String.IsNullOrEmpty prefix then
+                        seg
+                    else
+                        prefix + "/" + seg
+                let sb = getOrCreateStageBufferOnGraph recItem prefix
+                OutputBuffer.feedText text sb
+
     let registerRunRecordOnGraph (runId: int64) (origin: RemoteRunOrigin) (summary: string) =
         if not (runById.ContainsKey runId) then
             let buf = OutputBuffer.create 100 24 2000
@@ -655,6 +776,8 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                   Origin = origin
                   CommandSummary = summary
                   Buffer = buf
+                  StageBuffers = Dictionary<string, OutputBuffer>(StringComparer.Ordinal)
+                  StartedStageKeys = HashSet<string>(StringComparer.Ordinal)
                   BufferWidth = 100
                   BufferHeight = 24
                   OutputDirty = true
@@ -669,10 +792,11 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
             runRecords.Add (recItem)
             runById[runId] <- recItem
             selectedRunIdSig.Value <- Some runId
+            selectedStageFilterSig.Value <- None
             selectedRunOffsetSig.Value <- 0
             publishRunsSnapshotOnGraph ()
 
-    let appendRunOutputOnGraph (runId: int64) (text: string) =
+    let appendRunOutputOnGraph (runId: int64) (stagePathOpt: string list option) (text: string) =
         let mutable recItem = Unchecked.defaultof<MutableRunRecord>
 
         if
@@ -680,9 +804,14 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
             && runById.TryGetValue (runId, &recItem)
         then
             OutputBuffer.feedText text recItem.Buffer
+
+            match stagePathOpt with
+            | Some path when not path.IsEmpty -> feedStageChainBuffersOnGraph recItem path text
+            | _ -> ()
+
             recItem.OutputDirty <- true
 
-    let recordStageStartOnGraph (runId: int64) (stagePath: string list) =
+    let recordStageStartOnGraph (runId: int64) (stagePath: string list) (showHeader: bool) =
         let mutable recItem = Unchecked.defaultof<MutableRunRecord>
 
         if runById.TryGetValue (runId, &recItem) then
@@ -691,22 +820,39 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                 | Some leaf -> leaf
                 | None -> "stage"
 
-            let depth = max 0 (stagePath.Length - 1)
-            let existingIdx =
-                recItem.Stages.FindIndex (fun s ->
-                    String.Equals (s.Name, stageName, StringComparison.Ordinal)
-                    && s.Depth = depth)
+            let stageKey =
+                if stagePath.IsEmpty then
+                    stageName
+                else
+                    String.Join ("/", stagePath)
 
-            let item = { Name = stageName; Depth = depth; IsRunning = true; Outcome = ValueNone; ElapsedMs = 0.0 }
+            recItem.StartedStageKeys.Add (stageKey) |> ignore
+            let depth = max 0 (stagePath.Length - 1)
+            let existingIdx = recItem.Stages.FindIndex (fun s -> String.Equals (s.Key, stageKey, StringComparison.Ordinal))
+
+            let item = { Key = stageKey; Name = stageName; Depth = depth; IsRunning = true; Outcome = ValueNone; ElapsedMs = 0.0 }
 
             if existingIdx >= 0 then
                 recItem.Stages[existingIdx] <- item
             else
                 recItem.Stages.Add (item)
 
+            if showHeader then
+                let hdr = "==> " + stageKey + "\n"
+                OutputBuffer.feedText hdr recItem.Buffer
+                feedStageChainBuffersOnGraph recItem (if stagePath.IsEmpty then [ stageKey ] else stagePath) hdr
+                recItem.OutputDirty <- true
+
             publishRunsSnapshotOnGraph ()
 
-    let recordStageCompleteOnGraph (runId: int64) (stageName: string) (outcome: StageOutcome) (elapsedMs: float) =
+    let recordStageCompleteOnGraph
+        (runId: int64)
+        (stageName: string)
+        (outcome: StageOutcome)
+        (elapsedMs: float)
+        (failureLines: string list)
+        (bypassedLineOpt: string option)
+        =
         let mutable recItem = Unchecked.defaultof<MutableRunRecord>
 
         if runById.TryGetValue (runId, &recItem) then
@@ -719,11 +865,33 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
 
                 idx <- idx - 1
 
-            if matched >= 0 then
-                let cur = recItem.Stages[matched]
-                recItem.Stages[matched] <- { cur with IsRunning = false; Outcome = ValueSome outcome; ElapsedMs = max 0.0 elapsedMs }
-            else
-                recItem.Stages.Add ({ Name = stageName; Depth = 0; IsRunning = false; Outcome = ValueSome outcome; ElapsedMs = max 0.0 elapsedMs })
+            let resolvedKey =
+                if matched >= 0 then
+                    let cur = recItem.Stages[matched]
+                    recItem.Stages[matched] <- { cur with IsRunning = false; Outcome = ValueSome outcome; ElapsedMs = max 0.0 elapsedMs }
+                    cur.Key
+                else
+                    let k = stageName
+                    recItem.Stages.Add (
+                        { Key = k; Name = stageName; Depth = 0; IsRunning = false; Outcome = ValueSome outcome; ElapsedMs = max 0.0 elapsedMs }
+                    )
+                    k
+
+            let keySegments = resolvedKey.Split ('/') |> Array.toList
+
+            if not (recItem.StartedStageKeys.Contains resolvedKey) then
+                match bypassedLineOpt with
+                | Some bLine when not (String.IsNullOrEmpty bLine) ->
+                    OutputBuffer.feedText bLine recItem.Buffer
+                    feedStageChainBuffersOnGraph recItem keySegments bLine
+                    recItem.OutputDirty <- true
+                | _ -> ()
+
+            for errLine in failureLines do
+                if not (String.IsNullOrEmpty errLine) then
+                    OutputBuffer.feedText errLine recItem.Buffer
+                    feedStageChainBuffersOnGraph recItem keySegments errLine
+                    recItem.OutputDirty <- true
 
             publishRunsSnapshotOnGraph ()
 
@@ -736,6 +904,10 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
             recItem.Outcome <- ValueSome outcome
             recItem.ElapsedSeconds <- max 0.0 elapsedSec
             OutputBuffer.finish recItem.Buffer
+
+            for KeyValue (_, sb) in recItem.StageBuffers do
+                OutputBuffer.finish sb
+
             recItem.OutputDirty <- true
             settledRunRevSig.Value <- settledRunRevSig.Peek + 1
             publishRunsSnapshotOnGraph ()
@@ -760,6 +932,7 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
         (origin: RemoteRunOrigin)
         (args: string[])
         (commandSummary: string)
+        (runRedactorOpt: Redactor option)
         (envReaderOpt: (string -> string option) option)
         (externalStreamWriterOpt: (StdStream -> string -> unit) option)
         (externalCt: CancellationToken)
@@ -767,34 +940,63 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
         let runId = Interlocked.Increment (&nextRunId)
         let linkedCts = CancellationTokenSource.CreateLinkedTokenSource (externalCt, sessionStopCts.Token)
         inflightRunCts[runId] <- linkedCts
+        let runRedactor = defaultArg runRedactorOpt (Redactor ())
+        let isStageCmd = SessionHelpers.isValidStageCommandInvocation app schemaDoc.Command args
 
         enqueueUi (fun () -> registerRunRecordOnGraph runId origin commandSummary)
-        let sawStageStarted = ref 0
 
         let observer =
             { new IRunObserver with
-                member _.OnStageStarted(stagePath, _) =
-                    Interlocked.Exchange (sawStageStarted, 1)
-                    |> ignore
-                    enqueueUi (fun () -> recordStageStartOnGraph runId stagePath)
+                member _.OnStageStarted(stagePath, mode) =
+                    let showHdr =
+                        match mode with
+                        | QuietOutput
+                        | SilentOutput -> false
+                        | _ -> true
 
-                member _.OnStageOutput(_, _, text) =
+                    let maskedPath = [ for seg in stagePath -> runRedactor.Mask seg ]
+                    enqueueUi (fun () -> recordStageStartOnGraph runId maskedPath showHdr)
+
+                member _.OnStageOutput(stagePath, _, text) =
                     if not (String.IsNullOrEmpty text) then
-                        enqueueUi (fun () -> appendRunOutputOnGraph runId text)
+                        let maskedPath = [ for seg in stagePath -> runRedactor.Mask seg ]
+                        let maskedText = runRedactor.Mask text
+                        enqueueUi (fun () -> appendRunOutputOnGraph runId (Some maskedPath) maskedText)
 
                 member _.OnStageCompleted(report) =
-                    enqueueUi (fun () -> recordStageCompleteOnGraph runId report.Name report.Outcome report.Elapsed.TotalMilliseconds)
+                    let maskedStageName = runRedactor.Mask report.Name
+                    let bypassedLine = SessionHelpers.formatStageBypassedLine runRedactor maskedStageName report.Outcome
 
-                member _.OnAnnotation(_, ann) =
-                    enqueueUi (fun () -> appendRunOutputOnGraph runId ("[" + ann.Message + "]\n")) }
+                    let failureLines =
+                        [ for fk in report.Failures do
+                              "✗ ["
+                              + maskedStageName
+                              + "] "
+                              + SessionHelpers.formatFailureDiagnostic runRedactor fk
+                              + "\n" ]
+
+                    enqueueUi (fun () ->
+                        recordStageCompleteOnGraph
+                            runId
+                            maskedStageName
+                            report.Outcome
+                            report.Elapsed.TotalMilliseconds
+                            failureLines
+                            (Some bypassedLine))
+
+                member _.OnAnnotation(stagePath, ann) =
+                    let maskedPath = [ for seg in stagePath -> runRedactor.Mask seg ]
+                    let maskedMsg = runRedactor.Mask ann.Message
+                    enqueueUi (fun () -> appendRunOutputOnGraph runId (Some maskedPath) ("[" + maskedMsg + "]\n")) }
 
         let emitChunk (stream: StdStream) (chunk: string) =
             match externalStreamWriterOpt with
             | Some sw -> sw stream chunk
             | None -> ()
 
-            if Volatile.Read (&sawStageStarted.contents) = 0 then
-                enqueueUi (fun () -> appendRunOutputOnGraph runId chunk)
+            if not isStageCmd then
+                let maskedChunk = runRedactor.Mask chunk
+                enqueueUi (fun () -> appendRunOutputOnGraph runId None maskedChunk)
 
         let runTask =
             Task.Run<RunResult>(
@@ -828,6 +1030,9 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                             let elapsed = Stopwatch.GetElapsedTime (startTs)
                             let msg = if isNull ex.Message then "Unhandled error" else ex.Message
                             emitChunk StdStream.Err (msg + "\n")
+                            if isStageCmd then
+                                let maskedErr = runRedactor.Mask msg
+                                enqueueUi (fun () -> appendRunOutputOnGraph runId None ("✗ " + maskedErr + "\n"))
                             enqueueUi (fun () -> completeRunOnGraph runId 1 StageOutcome.Failed elapsed.TotalSeconds)
                             return { ExitCode = 1; Outcome = StageOutcome.Failed; Elapsed = elapsed; Reports = []; Timings = [] }
                     })
@@ -861,9 +1066,10 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
             member _.EntryFingerprint = entryFingerprint
 
             member _.BeginBridgedExecution(origin, commandPath, args, _cwd, env, streamWriter, ct) =
-                let summary = BridgeHelpers.formatFallbackCommandSummary commandPath args
                 let envReader = SessionHelpers.envPairsToReader env
-                let _, runTask = launchInProcessRun origin args summary (Some envReader) (Some streamWriter) ct
+                let runRedactor, redactedArgsSummary = BridgeHelpers.buildRedactedInvocationSummary app commandPath args envReader ValueNone
+                let _, runTask =
+                    launchInProcessRun origin args redactedArgsSummary (Some runRedactor) (Some envReader) (Some streamWriter) ct
                 runTask
 
             member _.BeginTelemetryRun(origin, commandSummary) =
@@ -872,13 +1078,14 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                 runId
 
             member _.OnTelemetryStageStarted(runId, stagePath) =
-                enqueueUi (fun () -> recordStageStartOnGraph runId stagePath)
+                enqueueUi (fun () -> recordStageStartOnGraph runId stagePath true)
 
             member _.OnTelemetryOutput(runId, _stream, text) =
-                enqueueUi (fun () -> appendRunOutputOnGraph runId text)
+                enqueueUi (fun () -> appendRunOutputOnGraph runId None text)
 
             member _.OnTelemetryStageCompleted(runId, stageName, outcome, elapsedMs) =
-                enqueueUi (fun () -> recordStageCompleteOnGraph runId stageName outcome elapsedMs)
+                let bypassedLine = SessionHelpers.formatStageBypassedLine (Redactor ()) stageName outcome
+                enqueueUi (fun () -> recordStageCompleteOnGraph runId stageName outcome elapsedMs [] (Some bypassedLine))
 
             member _.OnTelemetryRunCompleted(runId, exitCode, outcome, elapsedMs) =
                 enqueueUi (fun () -> completeRunOnGraph runId exitCode outcome (max 0.0 elapsedMs / 1000.0)) }
@@ -926,8 +1133,24 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                     statusNoticeSig.Value <- firstErr
                 else
                     statusNoticeSig.Value <- ""
+                    let runRedactor, _ =
+                        BridgeHelpers.buildRedactedInvocationSummary
+                            app
+                            synth.CommandPath
+                            synth.ExecutionArgs
+                            (fun k ->
+                                Environment.GetEnvironmentVariable k
+                                |> Option.ofObj)
+                            ValueNone
                     let runId, _ =
-                        launchInProcessRun RemoteRunOrigin.LocalTui synth.ExecutionArgs synth.DisplayPreview None None CancellationToken.None
+                        launchInProcessRun
+                            RemoteRunOrigin.LocalTui
+                            synth.ExecutionArgs
+                            synth.DisplayPreview
+                            (Some runRedactor)
+                            None
+                            None
+                            CancellationToken.None
                     registerRunRecordOnGraph runId RemoteRunOrigin.LocalTui synth.DisplayPreview
                     activeTabSig.Value <- TuiTab.OutputTab
 
@@ -948,6 +1171,7 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
               SettledRunRevision = settledRunRevSig
               Runs = runsSig
               SelectedRunId = selectedRunIdSig
+              SelectedStageFilter = selectedStageFilterSig
               SelectedRunOutput = selectedRunOutputSig
               SelectedRunHistoryOffset = selectedRunOffsetSig
               SpinnerTick = spinnerTickSig
@@ -1016,6 +1240,24 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
               OnSelectRun =
                 fun runId ->
                     selectedRunIdSig.Value <- Some runId
+                    selectedStageFilterSig.Value <- None
+                    selectedRunOffsetSig.Value <- 0
+                    activeTabSig.Value <- TuiTab.OutputTab
+              OnToggleStageFilter =
+                fun stageKey ->
+                    if selectedStageFilterSig.Peek = Some stageKey then
+                        selectedStageFilterSig.Value <- None
+                    else
+                        selectedStageFilterSig.Value <- Some stageKey
+                    selectedRunOffsetSig.Value <- 0
+              OnClearStageFilter =
+                fun () ->
+                    selectedStageFilterSig.Value <- None
+                    selectedRunOffsetSig.Value <- 0
+              OnSelectRunStageFromSidebar =
+                fun runId stageKey ->
+                    selectedRunIdSig.Value <- Some runId
+                    selectedStageFilterSig.Value <- Some stageKey
                     selectedRunOffsetSig.Value <- 0
                     activeTabSig.Value <- TuiTab.OutputTab
               OnCancelSelectedRun =
@@ -1040,6 +1282,7 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
 
                     match selectedRunIdSig.Peek with
                     | Some selId when not (runById.ContainsKey selId) ->
+                        selectedStageFilterSig.Value <- None
                         selectedRunIdSig.Value <-
                             if runRecords.Count > 0 then
                                 Some runRecords[runRecords.Count - 1].RunId
@@ -1129,7 +1372,14 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
 
         cnt
 
+    let reconcileDetachedFocusLocked () =
+        match mounted.Focused with
+        | Some focNode when not (Views.isNodeAttachedToRoot mounted.Root focNode) -> View.focus None mounted
+        | _ -> ()
+
     let applyPendingTerminalFocusLocked () =
+        reconcileDetachedFocusLocked ()
+
         if
             pendingFocusTerminal
             && activeTabSig.Peek = TuiTab.TerminalTab
@@ -1229,6 +1479,10 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                         r.BufferWidth <- rw
                         r.BufferHeight <- rh
                         OutputBuffer.resize rw rh r.Buffer
+
+                        for KeyValue (_, sb) in r.StageBuffers do
+                            OutputBuffer.resize rw rh sb
+
                         r.OutputDirty <- true
                 | None -> ()
             | _ -> ()
@@ -1247,22 +1501,41 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
 
         match activeRunOpt with
         | None ->
-            if lastDisplayedRunId.IsSome then
+            if
+                lastDisplayedRunId.IsSome
+                || lastDisplayedStageFilter.IsSome
+            then
                 lastDisplayedRunId <- None
+                lastDisplayedStageFilter <- None
                 selectedRunOutputSig.Value <- OutputBuffer.snapshot 0 emptyRunBuffer
         | Some r ->
             let requestedOffset = selectedRunOffsetSig.Peek
+            let reqFilter = selectedStageFilterSig.Peek
             let switchedRun = (lastDisplayedRunId <> Some r.RunId)
+            let switchedFilter = (lastDisplayedStageFilter <> reqFilter)
+
+            let targetBuf =
+                match reqFilter with
+                | Some stageKey ->
+                    let mutable sb = Unchecked.defaultof<OutputBuffer>
+
+                    if r.StageBuffers.TryGetValue (stageKey, &sb) then
+                        sb
+                    else
+                        getOrCreateStageBufferOnGraph r stageKey
+                | None -> r.Buffer
 
             if
                 switchedRun
+                || switchedFilter
                 || r.OutputDirty
                 || selectedRunOutputSig.Peek.ScrollOffset
                    <> requestedOffset
             then
                 lastDisplayedRunId <- Some r.RunId
+                lastDisplayedStageFilter <- reqFilter
                 r.OutputDirty <- false
-                selectedRunOutputSig.Value <- OutputBuffer.snapshot requestedOffset r.Buffer
+                selectedRunOutputSig.Value <- OutputBuffer.snapshot requestedOffset targetBuf
 
         // 3. Resize & publish 4 Terminal shell OutputBuffer
         match viewHandles.TerminalOutputNode with
@@ -1602,13 +1875,30 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                         let synth = formStore.Synthesize schemaDoc.Command.Name cmdKey
 
                         if synth.ValidationErrors.IsEmpty then
+                            let runRedactor, _ =
+                                BridgeHelpers.buildRedactedInvocationSummary
+                                    app
+                                    synth.CommandPath
+                                    synth.ExecutionArgs
+                                    (fun k ->
+                                        Environment.GetEnvironmentVariable k
+                                        |> Option.ofObj)
+                                    ValueNone
                             let runId, _ =
-                                launchInProcessRun RemoteRunOrigin.LocalTui synth.ExecutionArgs synth.DisplayPreview None None CancellationToken.None
+                                launchInProcessRun
+                                    RemoteRunOrigin.LocalTui
+                                    synth.ExecutionArgs
+                                    synth.DisplayPreview
+                                    (Some runRedactor)
+                                    None
+                                    None
+                                    CancellationToken.None
                             graph.Run (fun () ->
                                 statusNoticeSig.Value <- ""
                                 registerRunRecordOnGraph runId RemoteRunOrigin.LocalTui synth.DisplayPreview
                                 activeTabSig.Value <- TuiTab.OutputTab)
                             graph.Pump () |> ignore
+                            reconcileDetachedFocusLocked ()
                         else
                             let _, msg = synth.ValidationErrors.Head
                             graph.Run (fun () -> statusNoticeSig.Value <- msg)
@@ -1626,6 +1916,7 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                 then
                     graph.Run (fun () -> activeTabSig.Value <- TuiTab.ExplainTab)
                     graph.Pump () |> ignore
+                    reconcileDetachedFocusLocked ()
                     true
 
                 elif
@@ -1710,8 +2001,24 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                 if not synth.ValidationErrors.IsEmpty then
                     None
                 else
+                    let runRedactor, _ =
+                        BridgeHelpers.buildRedactedInvocationSummary
+                            app
+                            synth.CommandPath
+                            synth.ExecutionArgs
+                            (fun k ->
+                                Environment.GetEnvironmentVariable k
+                                |> Option.ofObj)
+                            ValueNone
                     let runId, _ =
-                        launchInProcessRun RemoteRunOrigin.LocalTui synth.ExecutionArgs synth.DisplayPreview None None CancellationToken.None
+                        launchInProcessRun
+                            RemoteRunOrigin.LocalTui
+                            synth.ExecutionArgs
+                            synth.DisplayPreview
+                            (Some runRedactor)
+                            None
+                            None
+                            CancellationToken.None
 
                     graph.Run (fun () -> registerRunRecordOnGraph runId RemoteRunOrigin.LocalTui synth.DisplayPreview)
                     graph.Pump () |> ignore

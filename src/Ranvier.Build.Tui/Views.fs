@@ -28,7 +28,7 @@ type internal TuiBreakpoint =
     | Compact
     | Wide
 
-type internal TuiStageProgressItem = { Name: string; Depth: int; IsRunning: bool; Outcome: StageOutcome voption; ElapsedMs: float }
+type internal TuiStageProgressItem = { Key: string; Name: string; Depth: int; IsRunning: bool; Outcome: StageOutcome voption; ElapsedMs: float }
 
 type internal TuiRunSummary =
     { RunId: int64
@@ -42,12 +42,42 @@ type internal TuiRunSummary =
 
 [<NoEquality; NoComparison>]
 type internal TuiViewHandles =
-    { mutable RunOutputNode: Node option
+    { mutable RootNode: Node option
+      mutable RunOutputNode: Node option
       mutable TerminalOutputNode: Node option
       mutable EscapeFocusTarget: Node option
       FocusedTextEditors: HashSet<Node> }
 
-    member this.HasFocusedTextEditor: bool = this.FocusedTextEditors.Count > 0
+    member this.HasFocusedTextEditor: bool =
+        if this.FocusedTextEditors.Count = 0 then
+            false
+        else
+            match this.RootNode with
+            | None -> false
+            | Some root ->
+                let mutable found = false
+
+                for ed in this.FocusedTextEditors do
+                    if not found && ed.Focused then
+                        let mutable cur: Node option = Some ed
+                        let mutable attached = false
+                        let mutable visible = true
+
+                        while cur.IsSome && visible do
+                            let n = cur.Value
+
+                            if not n.Style.Visible then
+                                visible <- false
+                            elif obj.ReferenceEquals (n, root) then
+                                attached <- true
+                                cur <- None
+                            else
+                                cur <- n.Parent
+
+                        if visible && attached then
+                            found <- true
+
+                found
 
 [<NoEquality; NoComparison>]
 type internal TuiViewModel =
@@ -67,6 +97,7 @@ type internal TuiViewModel =
       SettledRunRevision: Signal<int>
       Runs: Signal<TuiRunSummary array>
       SelectedRunId: Signal<int64 option>
+      SelectedStageFilter: Signal<string option>
       SelectedRunOutput: Signal<OutputSnapshot>
       SelectedRunHistoryOffset: Signal<int>
       SpinnerTick: Signal<int>
@@ -91,6 +122,9 @@ type internal TuiViewModel =
       OnAddTokenItem: string -> string -> unit
       OnRemoveTokenItem: string -> string -> int -> unit
       OnSelectRun: int64 -> unit
+      OnToggleStageFilter: string -> unit
+      OnClearStageFilter: unit -> unit
+      OnSelectRunStageFromSidebar: int64 -> string -> unit
       OnCancelSelectedRun: unit -> unit
       OnClearCompletedRuns: unit -> unit
       OnRestartShell: unit -> unit
@@ -101,6 +135,24 @@ type internal TuiViewModel =
       EvaluateExplain: string[] -> Result<ExplainDoc, int * string> }
 
 module internal Views =
+    let isNodeAttachedToRoot (root: Node) (node: Node) : bool =
+        let mutable cur: Node option = Some node
+        let mutable attached = false
+        let mutable visible = true
+
+        while cur.IsSome && visible do
+            let n = cur.Value
+
+            if not n.Style.Visible then
+                visible <- false
+            elif obj.ReferenceEquals (n, root) then
+                attached <- true
+                cur <- None
+            else
+                cur <- n.Parent
+
+        visible && attached
+
     let spinnerFrames = [| "⠋"; "⠙"; "⠹"; "⠸"; "⠼"; "⠴"; "⠦"; "⠧"; "⠇"; "⠏" |]
 
     let classifyBreakpoint (width: int) (height: int) : TuiBreakpoint =
@@ -834,7 +886,8 @@ module internal Views =
 
     let buildWorkspace (vm: TuiViewModel) : Node * TuiViewHandles =
         let handles =
-            { RunOutputNode = None
+            { RootNode = None
+              RunOutputNode = None
               TerminalOutputNode = None
               EscapeFocusTarget = None
               FocusedTextEditors = HashSet<Node>(HashIdentity.Reference) }
@@ -1062,6 +1115,9 @@ module internal Views =
         let runsHeaderRow =
             Node.create [ Css.direction Row; Css.height (Css.cells 1); Css.width (Css.flex 1) ] [| runsTitle; runsSpacer; runsClearBtn |]
         let wideRunsList = buildRunsRowsList vm (fun () -> 26)
+        let termStagesHeader = Dsl.label "STAGES"
+        let termStagesList = Node.create [ Css.direction Column; Css.width (Css.flex 1); Css.maxHeight 10 ] [||]
+        let termStagesBox = Node.create [ Css.direction Column; Css.width (Css.flex 1) ] [| termStagesHeader; termStagesList |]
 
         let runsPanel =
             Node.create [ Css.direction Column; Css.width (Css.flex 1); Css.border Rounded; Css.paddingXY 1 0 ] [| runsHeaderRow; wideRunsList |]
@@ -1070,8 +1126,11 @@ module internal Views =
 
         createEffect (fun () ->
             let bp = breakpointMemo.Value
+            let struct (_, vh) = vm.Viewport.Value
             let tab = vm.ActiveTab.Value
             let runs = vm.Runs.Value
+            let selId = vm.SelectedRunId.Value
+            let tick = vm.SpinnerTick.Value
             let theme = vm.ActiveTheme.Value
 
             Node.setStyle
@@ -1085,6 +1144,7 @@ module internal Views =
                 commandsPanel
             Node.setStyle [ Css.color theme.Accent; Css.attributes Attributes.Bold ] commandsTitle
             Node.setStyle [ Css.color theme.Accent; Css.attributes Attributes.Bold ] runsTitle
+            Node.setStyle [ Css.color theme.Muted; Css.attributes Attributes.Bold ] termStagesHeader
             Node.setStyle [ Css.height (Css.cells 1); Css.color theme.Muted; Css.backgroundColor theme.SurfaceBg ] runsClearBtn
 
             if runs.Length > 0 then
@@ -1095,6 +1155,46 @@ module internal Views =
                     runsTitle
             else
                 Node.setText "" runsTitle
+
+            let highlightedRunOpt =
+                if runs.Length = 0 then
+                    None
+                else
+                    match selId with
+                    | Some rid -> runs |> Array.tryFind (fun r -> r.RunId = rid)
+                    | None -> Some runs[runs.Length - 1]
+
+            let showTermStages =
+                tab = TerminalTab
+                && vh >= 18
+                && (match highlightedRunOpt with
+                    | Some hr -> hr.Stages.Length > 0
+                    | None -> false)
+
+            if showTermStages then
+                let hr = highlightedRunOpt.Value
+                let stgRows =
+                    Array.init hr.Stages.Length (fun idx ->
+                        let stg = hr.Stages[idx]
+                        let indent = System.String (' ', stg.Depth * 2)
+                        let rawLabel =
+                            indent
+                            + stageStatusGlyph tick stg
+                            + " "
+                            + stg.Name
+                        let text = elideSingleLine 26 rawLabel
+                        let btn =
+                            Widgets.button
+                                [ Css.height (Css.cells 1); Css.width (Css.flex 1); Css.color theme.CanvasFg; Css.backgroundColor theme.SurfaceBg ]
+                                text
+                                (fun () -> vm.OnSelectRunStageFromSidebar hr.RunId stg.Key)
+                        btn)
+
+                Node.setChildren stgRows termStagesList
+                Node.setChildren [| runsHeaderRow; wideRunsList; termStagesBox |] runsPanel
+            else
+                Node.setChildren [||] termStagesList
+                Node.setChildren [| runsHeaderRow; wideRunsList |] runsPanel
 
             let runsPanelHeight =
                 if tab = TerminalTab then
@@ -1343,6 +1443,7 @@ module internal Views =
         // 4C. Tab 3: Output Pane
         let outHeaderLabel = Dsl.label ""
         let outSpacer = Node.create [ Css.width (Css.flex 1); Css.height (Css.cells 1) ] [||]
+        let allStagesBtn = Widgets.button [ Css.height (Css.cells 1) ] "[All stages]" (fun () -> vm.OnClearStageFilter ())
         let cancelRunBtn =
             Widgets.button [ Css.height (Css.cells 1) ] "[ ■ Cancel Run (Ctrl+C) ]" (fun () -> vm.OnCancelSelectedRun ())
         let backConfigBtn =
@@ -1350,7 +1451,7 @@ module internal Views =
         let outHeaderRow =
             Node.create
                 [ Css.direction Row; Css.height (Css.cells 1); Css.width (Css.flex 1); Css.gap 1 ]
-                [| outHeaderLabel; outSpacer; cancelRunBtn; backConfigBtn |]
+                [| outHeaderLabel; outSpacer; allStagesBtn; cancelRunBtn; backConfigBtn |]
         let stageRowsContainer = Node.create [ Css.direction Column; Css.width (Css.flex 1); Css.maxHeight 5 ] [||]
 
         let outputPane =
@@ -1361,6 +1462,7 @@ module internal Views =
         createEffect (fun () ->
             let runs = vm.Runs.Value
             let selId = vm.SelectedRunId.Value
+            let stageFilter = vm.SelectedStageFilter.Value
             let tick = vm.SpinnerTick.Value
             let theme = vm.ActiveTheme.Value
 
@@ -1368,6 +1470,13 @@ module internal Views =
             Node.setStyle
                 [ Css.direction Column; Css.width (Css.flex 1); Css.height (Css.flex 1); Css.gap 1; Css.backgroundColor theme.CanvasBg ]
                 outputPane
+
+            match stageFilter with
+            | Some _ ->
+                Node.setStyle
+                    [ Css.visible true; Css.height (Css.cells 1); Css.color theme.Accent; Css.backgroundColor theme.SurfaceAltBg ]
+                    allStagesBtn
+            | None -> Node.setStyle [ Css.visible false ] allStagesBtn
 
             let activeRunOpt =
                 match selId with
@@ -1412,6 +1521,7 @@ module internal Views =
                     let stgNodes =
                         Array.init run.Stages.Length (fun idx ->
                             let stg = run.Stages[idx]
+                            let isFiltered = (stageFilter = Some stg.Key)
                             let indent = System.String (' ', stg.Depth * 2)
                             let dur =
                                 if stg.IsRunning then
@@ -1419,16 +1529,26 @@ module internal Views =
                                 else
                                     "  " + formatMillisecondsCompact stg.ElapsedMs
 
-                            let line =
-                                Dsl.label (
-                                    indent
-                                    + stageStatusGlyph tick stg
-                                    + " "
-                                    + stg.Name
-                                    + dur
-                                )
-                            Node.setStyle [ Css.height (Css.cells 1); Css.color theme.CanvasFg ] line
-                            line)
+                            let caption =
+                                indent
+                                + stageStatusGlyph tick stg
+                                + " "
+                                + stg.Name
+                                + dur
+                                + (if isFiltered then "  [filtered]" else "")
+
+                            let rowDecls =
+                                if isFiltered then
+                                    Css.height (Css.cells 1)
+                                    :: Css.width (Css.flex 1)
+                                    :: highlightDeclarations theme
+                                else
+                                    [ Css.height (Css.cells 1)
+                                      Css.width (Css.flex 1)
+                                      Css.color theme.CanvasFg
+                                      Css.backgroundColor theme.SurfaceBg ]
+
+                            Widgets.button rowDecls caption (fun () -> vm.OnToggleStageFilter stg.Key))
 
                     Node.setChildren stgNodes stageRowsContainer)
 
@@ -1836,6 +1956,7 @@ module internal Views =
 
         // Root PopupHost
         let rootHost = Popup.host workspaceBody [| themePopup; sysPopup; confirmQuitOverlay |]
+        handles.RootNode <- Some rootHost
 
         createEffect (fun () ->
             let dynPopups = fieldPopupsSig.Value

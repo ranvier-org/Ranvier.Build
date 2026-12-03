@@ -222,50 +222,17 @@ module internal BridgeHelpers =
             else
                 ValueNone
 
-    let prepareClientInvocation (request: CliInvocationRequest) : (string * string)[] * Redactor * string =
-        let collected = Dictionary<string, string>(envKeyComparer)
-
-        let envLookup =
-            match request.EnvReader with
-            | Some r -> r
-            | None ->
-                fun key ->
-                    Environment.GetEnvironmentVariable key
-                    |> Option.ofObj
-
-        match request.EnvReader with
-        | None ->
-            for entry in Environment.GetEnvironmentVariables () do
-                let de = unbox<DictionaryEntry> entry
-
-                if not (isNull de.Key) && not (isNull de.Value) then
-                    let k = string de.Key
-
-                    if isValidEnvKey k then
-                        collected[k] <- string de.Value
-        | Some _ ->
-            let probeKey (k: string) =
-                if isValidEnvKey k then
-                    match envLookup k with
-                    | Some v when not (isNull v) -> collected[k] <- v
-                    | _ -> ()
-
-            for entry in Environment.GetEnvironmentVariables () do
-                let de = unbox<DictionaryEntry> entry
-
-                if not (isNull de.Key) then
-                    probeKey (string de.Key)
-
-            for i = 0 to knownProbeEnvKeys.Length - 1 do
-                probeKey knownProbeEnvKeys[i]
-
-            for k in request.App.EffectiveEnv.Keys do
-                probeKey k
-
+    let buildRedactedInvocationSummary
+        (app: CliApp)
+        (matchedCommandPath: string list)
+        (rawArgsInput: string[])
+        (envLookup: string -> string option)
+        (onQueriedEnvValue: (string -> string -> unit) voption)
+        : Redactor * string =
         let queriedSchemaEnvKeys = HashSet<string>(envKeyComparer)
 
         let schemaDoc =
-            request.App.BuildSchema (
+            app.BuildSchema (
                 envReader =
                     fun k ->
                         if isValidEnvKey k then
@@ -273,13 +240,8 @@ module internal BridgeHelpers =
 
                         let vOpt = envLookup k
 
-                        match vOpt with
-                        | Some v when
-                            request.EnvReader.IsSome
-                            && isValidEnvKey k
-                            && not (isNull v)
-                            ->
-                            collected[k] <- v
+                        match vOpt, onQueriedEnvValue with
+                        | Some v, ValueSome record when isValidEnvKey k && not (isNull v) -> record k v
                         | _ -> ()
 
                         vOpt
@@ -291,14 +253,14 @@ module internal BridgeHelpers =
             let activeSensitivePaths = collectMaskedSensitiveOptionPaths schemaDoc.Command
 
             if activeSensitivePaths.Count > 0 then
-                let baselineDoc = request.App.BuildSchema (envReader = fun _ -> None)
+                let baselineDoc = app.BuildSchema (envReader = fun _ -> None)
                 let baselineSensitivePaths = collectMaskedSensitiveOptionPaths baselineDoc.Command
 
                 for envKey in queriedSchemaEnvKeys do
                     match envLookup envKey with
                     | Some envVal when not (String.IsNullOrWhiteSpace envVal) ->
                         let singleKeyDoc =
-                            request.App.BuildSchema (
+                            app.BuildSchema (
                                 envReader =
                                     fun q ->
                                         if envKeyComparer.Equals (q, envKey) then
@@ -320,9 +282,9 @@ module internal BridgeHelpers =
 
         let sensitiveAllFlags = HashSet<string>(StringComparer.Ordinal)
         let sensitiveValueFlags = HashSet<string>(StringComparer.Ordinal)
-        let rawArgs = if isNull request.Args then Array.empty else request.Args
+        let rawArgs = if isNull rawArgsInput then Array.empty else rawArgsInput
 
-        registerParsedSensitiveTokens request.App.RootCommand schemaDoc.Command rawArgs redactor sensitiveAllFlags sensitiveValueFlags
+        registerParsedSensitiveTokens app.RootCommand schemaDoc.Command rawArgs redactor sensitiveAllFlags sensitiveValueFlags
 
         let commandSummary =
             if rawArgs.Length > 0 then
@@ -364,10 +326,61 @@ module internal BridgeHelpers =
                         maskedTokens[i] <- redactor.Mask tok
 
                 String.Join (" ", maskedTokens)
-            elif not request.MatchedCommandPath.IsEmpty then
-                redactor.Mask (String.Join (" ", request.MatchedCommandPath))
+            elif not matchedCommandPath.IsEmpty then
+                redactor.Mask (String.Join (" ", matchedCommandPath))
             else
                 "default"
+
+        redactor, commandSummary
+
+    let prepareClientInvocation (request: CliInvocationRequest) : (string * string)[] * Redactor * string =
+        let collected = Dictionary<string, string>(envKeyComparer)
+
+        let envLookup =
+            match request.EnvReader with
+            | Some r -> r
+            | None ->
+                fun key ->
+                    Environment.GetEnvironmentVariable key
+                    |> Option.ofObj
+
+        match request.EnvReader with
+        | None ->
+            for entry in Environment.GetEnvironmentVariables () do
+                let de = unbox<DictionaryEntry> entry
+
+                if not (isNull de.Key) && not (isNull de.Value) then
+                    let k = string de.Key
+
+                    if isValidEnvKey k then
+                        collected[k] <- string de.Value
+        | Some _ ->
+            let probeKey (k: string) =
+                if isValidEnvKey k then
+                    match envLookup k with
+                    | Some v when not (isNull v) -> collected[k] <- v
+                    | _ -> ()
+
+            for entry in Environment.GetEnvironmentVariables () do
+                let de = unbox<DictionaryEntry> entry
+
+                if not (isNull de.Key) then
+                    probeKey (string de.Key)
+
+            for i = 0 to knownProbeEnvKeys.Length - 1 do
+                probeKey knownProbeEnvKeys[i]
+
+            for k in request.App.EffectiveEnv.Keys do
+                probeKey k
+
+        let onQueried =
+            if request.EnvReader.IsSome then
+                ValueSome (fun (k: string) (v: string) -> collected[k] <- v)
+            else
+                ValueNone
+
+        let redactor, commandSummary =
+            buildRedactedInvocationSummary request.App request.MatchedCommandPath request.Args envLookup onQueried
 
         let pairs = Array.zeroCreate<string * string> collected.Count
         let mutable idx = 0
