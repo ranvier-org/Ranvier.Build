@@ -5,6 +5,7 @@ open System.IO
 open System.Runtime.InteropServices
 open Ranvier.Build
 open Ranvier.Build.Recipes
+open Ranvier.Build.Tui
 
 type CheckGroup =
     | All
@@ -29,7 +30,8 @@ module Spec =
     let solution = "Ranvier.Build.slnx"
     let coreLibrary = "src/Ranvier.Build/Ranvier.Build.fsproj"
     let recipesLibrary = "src/Ranvier.Build.Recipes/Ranvier.Build.Recipes.fsproj"
-    let packages = [ coreLibrary; recipesLibrary ]
+    let tuiLibrary = "src/Ranvier.Build.Tui/Ranvier.Build.Tui.fsproj"
+    let packages = [ coreLibrary; recipesLibrary; tuiLibrary ]
     let unitTests = "tests/Ranvier.Build.Tests/Ranvier.Build.Tests.fsproj"
     let aotSmoke = "tests/Ranvier.Build.AotSmoke/Ranvier.Build.AotSmoke.fsproj"
 
@@ -122,6 +124,7 @@ let main argv =
         unsetEnv "MSBuildSDKsPath"
         unsetEnv "MSBuildLoadMicrosoftTargetsReadOnly"
         unsetEnv "MSBUILDENSURESTDOUTFORTASKPROCESSES"
+        tui
 
         command "tools" {
             description "Restore pinned tools individually to avoid SDK tool-metadata collisions on fresh runners"

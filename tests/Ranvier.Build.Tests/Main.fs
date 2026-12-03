@@ -23,7 +23,11 @@ let allTests =
               CacheAndWireTests.tests
               CommandAndExplainTests.tests
               CompilerNegativeTests.tests
-              RecipesTests.tests ]
+              RecipesTests.tests
+              ExtensionAndObserverTests.tests
+              TuiBridgeTests.tests
+              TuiFormAndTelemetryTests.tests
+              TuiSessionTests.tests ]
     )
 
 [<EntryPoint>]

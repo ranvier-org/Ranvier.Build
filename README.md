@@ -14,8 +14,10 @@ subprocess execution for .NET and NativeAOT, built on
 | [`Ranvier.Build.Traced`](src/Ranvier.Build/README.md) | The traced twin of `Ranvier.Build`: identical assembly name, namespaces, and version compiled against the `.Traced` Ranvier cohort |
 | [`Ranvier.Build.Recipes`](src/Ranvier.Build.Recipes/README.md) | Composable `.NET`, `EasyBuild.ShipIt` (with CRLF YAML front-matter protection), and `ranvier-org` cohort recipes (`Dotnet`, `Cohort`, `ShipIt`) |
 | [`Ranvier.Build.Recipes.Traced`](src/Ranvier.Build.Recipes/README.md) | The traced twin of `Ranvier.Build.Recipes`, compiled against `Ranvier.Build.Traced` |
+| [`Ranvier.Build.Tui`](src/Ranvier.Build.Tui/README.md) | Interactive terminal UI (`tui` / `tuiWith`), live theme switcher, PTY shell passthrough, and warm AI coding-agent Unix domain socket bridge |
+| [`Ranvier.Build.Tui.Traced`](src/Ranvier.Build.Tui/README.md) | The traced twin of `Ranvier.Build.Tui`, compiled against `Ranvier.Build.Traced` |
 
-Target framework: **`net10.0`**. Both libraries compile with `fsc --reflectionfree`,
+Target framework: **`net10.0`**. All three libraries compile with `fsc --reflectionfree`,
 `<IsAotCompatible>true</IsAotCompatible>`, and XML documentation enforcement, verified in CI by
 publishing and running `tests/Ranvier.Build.AotSmoke` under NativeAOT.
 
@@ -24,6 +26,7 @@ publishing and running `tests/Ranvier.Build.AotSmoke` under NativeAOT.
 ```bash
 dotnet add package Ranvier.Build
 dotnet add package Ranvier.Build.Recipes
+dotnet add package Ranvier.Build.Tui
 ```
 
 Or in a standalone single-file `.fsx` build script without a `.fsproj`:
@@ -31,6 +34,7 @@ Or in a standalone single-file `.fsx` build script without a `.fsproj`:
 ```fsharp
 #r "nuget: Ranvier.Build"
 #r "nuget: Ranvier.Build.Recipes"
+#r "nuget: Ranvier.Build.Tui"
 ```
 
 ## Quick Example
@@ -41,6 +45,7 @@ pipelines (`StageCommand`) at compile time:
 ```fsharp
 open Ranvier.Build
 open Ranvier.Build.Recipes
+open Ranvier.Build.Tui
 
 let checkCmd =
     command "check" {
@@ -72,6 +77,7 @@ let packCmd =
 let main argv =
     runCli argv {
         cliName "tool"
+        tui
         checkCmd
         packCmd
     }
@@ -86,6 +92,8 @@ flowchart LR
     Prod --> Stg["StageScope (PTY / Redirected)"]
     Stg --> Persist["Ranvier.Persistence Disk Cache"]
     Stg --> Wire["Ranvier.Wire (Schema / Explain / Report)"]
+    TUI["TuiSession & TuiBridgeServer"] --> Snap
+    TUI --> Wire
 ```
 
 ### `BuildHost` Lifecycle
@@ -144,6 +152,31 @@ step timeouts fail with `FailureKind.TimedOut` and run `onFailure`, whereas exte
 skips `onFailure`, runs `finally'` teardown stages under a bounded grace token, disposes linked
 cancellation sources, and records the `ScopeReport` in a `try ... finally` block.
 
+### `TuiSession` & `TuiBridgeServer` Lifecycle
+
+#### Owned State
+
+`TuiSession` owns a UI `Ranvier.Graph` serialized through `QueuedTuiGraphDispatcher`, a
+`CommandFormStore`, run and PTY `OutputBuffer` instances, an optional `TuiBridgeServer` bound to a
+`< 96`-character (`<= 95`-character target, from documentation: `src/Ranvier.Build.Tui/Bridge.fs`)
+Unix domain socket, and a session-owned or caller-supplied `BuildHost`.
+
+#### Activation & Resolution
+
+Invoking `<cli> tui` runs `TuiSession.RunInteractive` on an alternate-screen `Ranvier.Terminal`
+session, whereas `TuiSession.CreateHeadless` mounts the workspace in-memory without touching OS
+console modes. External AI agent runs attach automatically under `TuiBridgePolicy.AiOnly` when their
+`XxHash128` entry fingerprint matches (`ExecuteInTui`) or stream redacted live telemetry when edited
+(`TelemetryOnly`).
+
+#### Runtime Invariants & Deterministic Disposal
+
+All UI signal updates and reactive layout passes execute under `uiGate`, `Esc` never exits the TUI,
+and a second TUI on a live socket sets `IsListening = false` without unlinking the owner's `.sock`
+file. `Dispose()` stops the telemetry timer, unlinks any owned socket whose timestamps match,
+cancels active runs and child PTY shells within a `2,000` ms grace budget (from documentation:
+`src/Ranvier.Build.Tui/Session.fs`), and disposes the UI graph and owned `BuildHost`.
+
 ## Documentation
 
 - [**Documentation Site (`docs/`)**](https://ranvier-org.github.io/Ranvier.Build/) — Full Nacara
@@ -157,17 +190,25 @@ cancellation sources, and records the `ScopeReport` in a `try ... finally` block
 - [**Recipes Guide (`src/Ranvier.Build.Recipes/README.md`)**](src/Ranvier.Build.Recipes/README.md) —
   Composable `Dotnet`, `Cohort`, and CRLF-safe `ShipIt` stages and command groups.
 
+- [**TUI & AI Bridge Guide (`src/Ranvier.Build.Tui/README.md`)**](src/Ranvier.Build.Tui/README.md) —
+  Four-tab interactive terminal UI (`tui` / `tuiWith`), live themes, PTY shell passthrough, and
+  Unix domain socket bridge.
+
 ## Development
 
-This repository dogfoods `Ranvier.Build` and `Ranvier.Build.Recipes` in
+This repository dogfoods `Ranvier.Build`, `Ranvier.Build.Recipes`, and `Ranvier.Build.Tui` in
 [`Program.fs`](Build/Program.fs):
 
 ```bash
 dotnet run --project Build/Build.fsproj -- dev setup
+dotnet run --project Build/Build.fsproj -- tui
 dotnet run --project Build/Build.fsproj -- ci
 ```
 
 ### Common Commands
+
+- `dotnet run --project Build/Build.fsproj -- tui` launches the interactive four-tab terminal UI and
+  warm AI execution socket bridge over the repository's own CLI.
 
 - `dotnet run --project Build/Build.fsproj -- dev local` configures `Local.Build.props` against
   sibling `Ranvier`, `Ranvier.Dag`, `Ranvier.Persistence`, and `Ranvier.Terminal` checkouts;

@@ -7,7 +7,7 @@ open Nacara.Core
 open Nacara.Plugins
 open Nacara.Theme
 
-let versions = [ SiteVersion.root "0.1" ]
+let versions = [ SiteVersion.root "0.2" ]
 
 /// Public F# API reference read from the compiled assemblies built beside docs.dll.
 let apiOptions =
@@ -18,7 +18,9 @@ let apiOptions =
     { FSharpApi.defaults with
         Root = "reference"
         Title = "API reference"
-        Sources = [ for name in [ "Ranvier.Build"; "Ranvier.Build.Recipes" ] -> FSharpApiSource.create (Path.Combine (beside, $"%s{name}.dll")) ] }
+        Sources =
+            [ for name in [ "Ranvier.Build"; "Ranvier.Build.Recipes"; "Ranvier.Build.Tui" ] ->
+                  FSharpApiSource.create (Path.Combine (beside, $"%s{name}.dll")) ] }
 
 module Ecosystem =
     let core = "https://ranvier-org.github.io/Ranvier/"
@@ -60,13 +62,20 @@ let theme =
               [ Menu.page "guide/commands-and-processes.md"
                 Menu.page "guide/stages-and-pipelines.md"
                 Menu.page "guide/producers-and-caching.md" ]
-          Menu.section "Inspection and wire" [ Menu.page "guide/inspection-and-wire.md"; Menu.page "guide/walkthrough.fsx" ] ]
+          Menu.section
+              "Inspection, TUI and wire"
+              [ Menu.page "guide/inspection-and-wire.md"; Menu.page "guide/interactive-tui.md"; Menu.page "guide/walkthrough.fsx" ] ]
     |> Theme.menu
         "recipes"
         [ Menu.section "Cohort recipes" [ Menu.page "recipes/dotnet.md"; Menu.page "recipes/cohort.md"; Menu.page "recipes/shipit.md" ] ]
     |> Theme.menu
         "architecture"
-        [ Menu.section "Internals" [ Menu.page "architecture/lifetimes-and-concurrency.md"; Menu.page "architecture/native-aot-and-design.md" ] ]
+        [ Menu.section
+              "Internals"
+              [ Menu.page "architecture/lifetimes-and-concurrency.md"
+                Menu.page "architecture/tui-and-ai-bridge.md"
+                Menu.page "architecture/native-aot-and-design.md" ] ]
+    |> Theme.headExtra [ Html.link [ prop.rel "stylesheet"; prop.href "/Ranvier.Build/splash.css" ] ]
     |> Theme.editUrl "https://github.com/ranvier-org/Ranvier.Build/edit/main/docs/content"
     |> Theme.footer (Html.p [ Html.text "Built with Nacara" ])
 

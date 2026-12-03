@@ -18,12 +18,125 @@ internal static class Program
 
         if (args.Length == 0)
         {
-            Console.Error.WriteLine("Usage: ChildProbe <echo-args|streams|env|stdin-echo|ansi|sleep-with-child> [args...]");
+            Console.Error.WriteLine("Usage: ChildProbe <echo-args|streams|env|stdin-echo|interactive-echo|ansi|sleep-with-child> [args...]");
             return 2;
         }
 
         switch (args[0])
         {
+            case "--interactive-echo":
+            case "interactive-echo":
+            {
+                Console.Out.WriteLine("probe-ready:" + Environment.CurrentDirectory);
+                Console.Out.Flush();
+                var sb = new StringBuilder();
+
+                if (!Console.IsInputRedirected)
+                {
+                    while (true)
+                    {
+                        ConsoleKeyInfo key = Console.ReadKey(intercept: true);
+                        if (key.Key == ConsoleKey.Enter)
+                        {
+                            string line = sb.ToString();
+                            sb.Clear();
+                            Console.Out.WriteLine();
+                            Console.Out.WriteLine("probe>" + line);
+                            Console.Out.Flush();
+                            if (string.Equals(line, "exit", StringComparison.Ordinal))
+                            {
+                                return 0;
+                            }
+                        }
+                        else if (key.Key == ConsoleKey.Escape)
+                        {
+                            sb.Append("<ESC>");
+                            Console.Out.Write("<ESC>");
+                            Console.Out.Flush();
+                        }
+                        else if (key.KeyChar != '\0')
+                        {
+                            sb.Append(key.KeyChar);
+                            Console.Out.Write(key.KeyChar);
+                            Console.Out.Flush();
+                        }
+                    }
+                }
+                else
+                {
+                    using Stream stdin = Console.OpenStandardInput();
+                    Decoder decoder = Encoding.UTF8.GetDecoder();
+                    byte[] raw = new byte[256];
+                    char[] chars = new char[256];
+                    bool lastWasCr = false;
+
+                    while (true)
+                    {
+                        int n = stdin.Read(raw, 0, raw.Length);
+                        if (n <= 0)
+                        {
+                            if (sb.Length > 0)
+                            {
+                                Console.Out.WriteLine("probe>" + sb);
+                                Console.Out.Flush();
+                            }
+
+                            return 0;
+                        }
+
+                        int charCount = decoder.GetChars(raw, 0, n, chars, 0, flush: false);
+                        for (int i = 0; i < charCount; i++)
+                        {
+                            char ch = chars[i];
+                            if (ch == '\r')
+                            {
+                                lastWasCr = true;
+                                string line = sb.ToString();
+                                sb.Clear();
+                                Console.Out.WriteLine("probe>" + line);
+                                Console.Out.Flush();
+                                if (string.Equals(line, "exit", StringComparison.Ordinal))
+                                {
+                                    return 0;
+                                }
+                            }
+                            else if (ch == '\n')
+                            {
+                                if (lastWasCr)
+                                {
+                                    lastWasCr = false;
+                                }
+                                else
+                                {
+                                    string line = sb.ToString();
+                                    sb.Clear();
+                                    Console.Out.WriteLine("probe>" + line);
+                                    Console.Out.Flush();
+                                    if (string.Equals(line, "exit", StringComparison.Ordinal))
+                                    {
+                                        return 0;
+                                    }
+                                }
+                            }
+                            else if (ch == '\u001b')
+                            {
+                                lastWasCr = false;
+                                sb.Append("<ESC>");
+                                Console.Out.Write("<ESC>");
+                                Console.Out.Flush();
+                            }
+                            else
+                            {
+                                lastWasCr = false;
+                                sb.Append(ch);
+                                Console.Out.Write(ch);
+                                Console.Out.Flush();
+                            }
+                        }
+                    }
+                }
+            }
+
             case "echo-args":
             {
                 int count = args.Length - 1;

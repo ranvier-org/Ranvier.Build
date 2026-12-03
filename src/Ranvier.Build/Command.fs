@@ -52,9 +52,98 @@ type CommandContextReader internal () =
     static let instance = CommandContextReader ()
     static member internal Instance = instance
 
-/// Configuration directive yielded inside <c>command "name" { ... }</c> or <c>cli { ... }</c>.
+type internal ICliAppBackend =
+    abstract RootCommand: RootCommand
+    abstract EffectiveWorkDir: string
+    abstract EffectiveCacheDir: string option
+    abstract EffectiveEnv: IReadOnlyDictionary<string, string>
+    abstract BuildSchema: (string -> string option) option -> SchemaDoc
+    abstract Explain: string seq * BuildHost option * (string -> string option) option -> Result<ExplainDoc, int * string>
+    abstract Invoke:
+        string seq *
+        BuildHost option *
+        TextWriter option *
+        TextWriter option *
+        (string -> string option) option *
+        CancellationToken option *
+        IRunObserver option *
+        bool option ->
+            RunResult
+
+/// Ambient invocation details passed to <see cref="M:Ranvier.Build.ICliExtension.TryIntercept"/> before local command execution.
 [<NoEquality; NoComparison>]
-type CommandDirective =
+type CliInvocationRequest =
+    {
+        /// Target <see cref="T:Ranvier.Build.CliApp"/> receiving the invocation.
+        App: CliApp
+        /// Matched subcommand path segments below the root CLI (for example <c>[ "dev"; "local" ]</c>, or <c>[]</c> at the root).
+        MatchedCommandPath: string list
+        /// Raw CLI argument tokens passed to <c>CliApp.Invoke</c>.
+        Args: string[]
+        /// Effective absolute working directory resolved for the matched command.
+        EffectiveWorkDir: string
+        /// Effective persistent cache directory resolved for the matched command, if configured or enabled.
+        EffectiveCacheDir: string option
+        /// Optional per-invocation environment variable reader supplied to <c>CliApp.Invoke</c>.
+        EnvReader: (string -> string option) option
+        /// Optional standard output writer override supplied to <c>CliApp.Invoke</c>.
+        Output: TextWriter option
+        /// Optional standard error writer override supplied to <c>CliApp.Invoke</c>.
+        Error: TextWriter option
+        /// Outer cancellation token supplied to <c>CliApp.Invoke</c>.
+        CancellationToken: CancellationToken
+    }
+
+/// Pluggable root CLI extension mounting subcommands and optionally intercepting external command invocations.
+and ICliExtension =
+    /// Stable identifier used to deduplicate multiple registrations of the same extension (last registration wins).
+    abstract Id: string
+    /// Materializes extension-owned subcommands during <see cref="T:Ranvier.Build.CliApp"/> construction, receiving a thunk to access the initialized <see cref="T:Ranvier.Build.CliApp"/>.
+    abstract CreateCommands: getApp: (unit -> CliApp) -> Command list
+    /// Inspects a normal CLI invocation and returns <c>ValueSome result</c> to short-circuit local execution, or <c>ValueNone</c> to continue locally.
+    abstract TryIntercept: request: CliInvocationRequest -> RunResult voption
+
+/// Compiled CLI application wrapping a <c>System.CommandLine.RootCommand</c> and side-effect-isolated <c>Invoke</c> runner.
+and [<Sealed; NoEquality; NoComparison>] CliApp internal (initBackend: CliApp -> (ICliAppBackend -> unit) -> unit) as this =
+    let mutable backend: ICliAppBackend = Unchecked.defaultof<_>
+    do initBackend this (fun b -> backend <- b)
+
+    /// Underlying <c>System.CommandLine.RootCommand</c> tree with all consumer, extension, and built-in options registered.
+    member _.RootCommand: RootCommand = backend.RootCommand
+
+    /// Effective absolute working directory configured on this CLI (defaulting to the current directory at construction time).
+    member _.EffectiveWorkDir: string = backend.EffectiveWorkDir
+
+    /// Effective persistent cache directory configured or implied on this CLI, if any.
+    member _.EffectiveCacheDir: string option = backend.EffectiveCacheDir
+
+    /// Effective read-only environment dictionary inherited at the root of this CLI.
+    member _.EffectiveEnv: IReadOnlyDictionary<string, string> = backend.EffectiveEnv
+
+    /// Builds the root <see cref="T:Ranvier.Build.Wire.SchemaDoc"/> for this CLI without round-tripping through JSON text.
+    member _.BuildSchema(?envReader: string -> string option) : SchemaDoc =
+        backend.BuildSchema envReader
+
+    /// Evaluates the side-effect-free <see cref="T:Ranvier.Build.Wire.ExplainDoc"/> for the given arguments without spawning child processes, returning <c>Error (2, message)</c> on CLI parse or cycle errors.
+    member _.Explain(args: string seq, ?host: BuildHost, ?envReader: string -> string option) : Result<ExplainDoc, int * string> =
+        backend.Explain (args, host, envReader)
+
+    /// Parses the CLI arguments and executes the matched command without mutating <c>Console.Out</c>, <c>Environment.CurrentDirectory</c>, or process environment variables.
+    member _.Invoke
+        (
+            args: string seq,
+            ?host: BuildHost,
+            ?output: TextWriter,
+            ?error: TextWriter,
+            ?envReader: string -> string option,
+            ?cancellationToken: CancellationToken,
+            ?observer: IRunObserver,
+            ?bypassExtensions: bool
+        ) : RunResult =
+        backend.Invoke (args, host, output, error, envReader, cancellationToken, observer, bypassExtensions)
+
+/// Configuration directive yielded inside <c>command "name" { ... }</c> or <c>cli { ... }</c>.
+and [<NoEquality; NoComparison>] CommandDirective =
     internal
     | DescriptionDirective of text: string
     | AliasDirective of alias: string
@@ -63,6 +152,114 @@ type CommandDirective =
     | CliNameDirective of name: string
     | CacheDirDirective of path: string
     | ReserveSymbolsDirective of symbols: RegisteredSymbol list
+    | ExtensionDirective of ext: ICliExtension
+
+and [<NoEquality; NoComparison>] internal CommandMeta =
+    { CliName: string voption
+      Description: string option
+      Aliases: string list
+      Hidden: bool
+      CacheDir: string voption
+      WorkDir: string voption
+      Env: Map<string, string option>
+      Timeout: TimeSpan voption
+      StepTimeout: TimeSpan voption
+      AcceptExitCodes: int list voption
+      Quiet: bool voption
+      ReservedSymbols: RegisteredSymbol list
+      Extensions: ICliExtension list }
+
+    static member Empty: CommandMeta =
+        { CliName = ValueNone
+          Description = None
+          Aliases = []
+          Hidden = false
+          CacheDir = ValueNone
+          WorkDir = ValueNone
+          Env = Map.empty
+          Timeout = ValueNone
+          StepTimeout = ValueNone
+          AcceptExitCodes = ValueNone
+          Quiet = ValueNone
+          ReservedSymbols = []
+          Extensions = [] }
+
+and [<NoEquality; NoComparison>] internal ActionStreamSinks = { Output: TextWriter; Error: TextWriter; Redactor: Redactor }
+
+and [<NoEquality; NoComparison>] internal ActionPlan =
+    { Symbols: RegisteredSymbol list
+      StaticCommands: ParseResult -> Redactor -> Cmd list * bool
+      Execute: ParseResult -> Redactor -> ActionStreamSinks -> CommandContext -> StepRuntime -> Task<Result<int, FailureKind>> }
+
+and [<NoEquality; NoComparison>] internal CommandPayload =
+    | GroupPayload of subcommands: Command list
+    | ActionPayload of plan: ActionPlan
+    | StagesPayload of stages: Stage list
+
+/// Immutable CLI command specification classified statically as <c>Group</c>, <c>Action</c>, or <c>Stages</c>.
+and [<Sealed; NoEquality; NoComparison>] Command internal (name: string, meta: CommandMeta, payload: CommandPayload) =
+    do
+        if isNull name then
+            raise (ArgumentNullException (nameof name))
+
+        if String.IsNullOrWhiteSpace name then
+            raise (ArgumentException ("Command name must not be empty or whitespace.", nameof name))
+
+    let kind =
+        match payload with
+        | GroupPayload _ -> CommandKind.Group
+        | ActionPayload _ -> CommandKind.Action
+        | StagesPayload _ -> CommandKind.Stages
+
+    let hasDiskCache =
+        match payload with
+        | GroupPayload subs -> subs |> List.exists _.HasDiskCache
+        | ActionPayload _ -> false
+        | StagesPayload stages -> stages |> List.exists _.HasDiskCache
+
+    let consumerSymbols =
+        match payload with
+        | GroupPayload _ -> meta.ReservedSymbols
+        | ActionPayload plan -> Input.unionSymbols [ meta.ReservedSymbols; plan.Symbols ]
+        | StagesPayload stages ->
+            Input.unionSymbols (
+                meta.ReservedSymbols
+                :: (stages |> List.map _.Symbols)
+            )
+
+    /// Primary command name.
+    member _.Name: string = name
+
+    /// Optional human-readable command description.
+    member _.Description: string option = meta.Description
+
+    /// Additional aliases registered for this command.
+    member _.Aliases: string list = meta.Aliases
+
+    /// Static execution classification (<c>Group</c>, <c>Action</c>, or <c>Stages</c>).
+    member _.Kind: CommandKind = kind
+
+    /// <c>true</c> when hidden from standard <c>--help</c> output.
+    member _.Hidden: bool = meta.Hidden
+
+    /// <c>true</c> when any stage or producer in this command subtree uses persistent disk caching.
+    member _.HasDiskCache: bool = hasDiskCache
+
+    /// Direct child subcommands when <c>Kind</c> is <c>Group</c>, or <c>[]</c> otherwise.
+    member _.Subcommands: Command list =
+        match payload with
+        | GroupPayload subs -> subs
+        | _ -> []
+
+    /// Declared top-level stages when <c>Kind</c> is <c>Stages</c>, or <c>[]</c> otherwise.
+    member _.Stages: Stage list =
+        match payload with
+        | StagesPayload stgs -> stgs
+        | _ -> []
+
+    member internal _.Meta: CommandMeta = meta
+    member internal _.Payload: CommandPayload = payload
+    member internal _.ConsumerSymbols: RegisteredSymbol list = consumerSymbols
 
 /// Auto-opened command and CLI configuration directives.
 [<AutoOpen>]
@@ -129,36 +326,35 @@ module CommandDirectives =
 
         ReserveSymbolsDirective ((input :> Input<'T>).Symbols)
 
-[<NoEquality; NoComparison>]
-type internal CommandMeta =
-    { CliName: string voption
-      Description: string option
-      Aliases: string list
-      Hidden: bool
-      CacheDir: string voption
-      WorkDir: string voption
-      Env: Map<string, string option>
-      Timeout: TimeSpan voption
-      StepTimeout: TimeSpan voption
-      AcceptExitCodes: int list voption
-      Quiet: bool voption
-      ReservedSymbols: RegisteredSymbol list }
+    /// Registers a pluggable <see cref="T:Ranvier.Build.ICliExtension"/> on the root CLI, deduplicating duplicate <c>Id</c>s with last-wins semantics.
+    let extension (ext: ICliExtension) : CommandDirective =
+        if isNull (box ext) then
+            raise (ArgumentNullException (nameof ext))
 
-    static member Empty: CommandMeta =
-        { CliName = ValueNone
-          Description = None
-          Aliases = []
-          Hidden = false
-          CacheDir = ValueNone
-          WorkDir = ValueNone
-          Env = Map.empty
-          Timeout = ValueNone
-          StepTimeout = ValueNone
-          AcceptExitCodes = ValueNone
-          Quiet = ValueNone
-          ReservedSymbols = [] }
+        if isNull ext.Id || String.IsNullOrWhiteSpace ext.Id then
+            raise (ArgumentException ("CLI extension Id must not be null or whitespace.", nameof ext))
+
+        ExtensionDirective ext
 
 module internal CommandMeta =
+    let mergeExtensions (left: ICliExtension list) (right: ICliExtension list) : ICliExtension list =
+        if left.IsEmpty && right.IsEmpty then
+            []
+        else
+            let combined = left @ right
+            let arr = List.toArray combined
+            let seen = HashSet<string>(StringComparer.Ordinal)
+            let rev = ResizeArray<ICliExtension>(arr.Length)
+
+            for i = arr.Length - 1 downto 0 do
+                let ext = arr[i]
+
+                if seen.Add (ext.Id) then
+                    rev.Add (ext)
+
+            rev.Reverse ()
+            List.ofSeq rev
+
     let applyCommandDirective (meta: CommandMeta) (d: CommandDirective) : CommandMeta =
         match d with
         | DescriptionDirective text ->
@@ -181,6 +377,7 @@ module internal CommandMeta =
         | CliNameDirective n -> { meta with CliName = ValueSome n }
         | CacheDirDirective p -> { meta with CacheDir = ValueSome p }
         | ReserveSymbolsDirective syms -> { meta with ReservedSymbols = Input.unionSymbols [ meta.ReservedSymbols; syms ] }
+        | ExtensionDirective ext -> { meta with Extensions = mergeExtensions meta.Extensions [ ext ] }
 
     let applyStageDirective (meta: CommandMeta) (d: StageDirective) : CommandMeta =
         match d with
@@ -252,7 +449,8 @@ module internal CommandMeta =
             else
                 left.AcceptExitCodes
           Quiet = if right.Quiet.IsSome then right.Quiet else left.Quiet
-          ReservedSymbols = Input.unionSymbols [ left.ReservedSymbols; right.ReservedSymbols ] }
+          ReservedSymbols = Input.unionSymbols [ left.ReservedSymbols; right.ReservedSymbols ]
+          Extensions = mergeExtensions left.Extensions right.Extensions }
 
     let mergeCommandScopedOnly (left: CommandMeta) (right: CommandMeta) : CommandMeta =
         let mergedAliases = ResizeArray<string>(left.Aliases)
@@ -276,10 +474,8 @@ module internal CommandMeta =
                 else
                     left.CacheDir
             Timeout = if right.Timeout.IsSome then right.Timeout else left.Timeout
-            ReservedSymbols = Input.unionSymbols [ left.ReservedSymbols; right.ReservedSymbols ] }
-
-[<NoEquality; NoComparison>]
-type internal ActionStreamSinks = { Output: TextWriter; Error: TextWriter; Redactor: Redactor }
+            ReservedSymbols = Input.unionSymbols [ left.ReservedSymbols; right.ReservedSymbols ]
+            Extensions = mergeExtensions left.Extensions right.Extensions }
 
 [<Struct; NoEquality; NoComparison>]
 type internal StepScopeDelta =
@@ -335,83 +531,6 @@ module internal StepScopeDelta =
             else
                 left.AcceptExitCodes
           Quiet = if right.Quiet.IsSome then right.Quiet else left.Quiet }
-
-[<NoEquality; NoComparison>]
-type internal ActionPlan =
-    { Symbols: RegisteredSymbol list
-      StaticCommands: ParseResult -> Redactor -> Cmd list * bool
-      Execute: ParseResult -> Redactor -> ActionStreamSinks -> CommandContext -> StepRuntime -> Task<Result<int, FailureKind>> }
-
-[<NoEquality; NoComparison>]
-type internal CommandPayload =
-    | GroupPayload of subcommands: Command list
-    | ActionPayload of plan: ActionPlan
-    | StagesPayload of stages: Stage list
-
-/// Immutable CLI command specification classified statically as <c>Group</c>, <c>Action</c>, or <c>Stages</c>.
-and [<Sealed; NoEquality; NoComparison>] Command internal (name: string, meta: CommandMeta, payload: CommandPayload) =
-    do
-        if isNull name then
-            raise (ArgumentNullException (nameof name))
-
-        if String.IsNullOrWhiteSpace name then
-            raise (ArgumentException ("Command name must not be empty or whitespace.", nameof name))
-
-    let kind =
-        match payload with
-        | GroupPayload _ -> CommandKind.Group
-        | ActionPayload _ -> CommandKind.Action
-        | StagesPayload _ -> CommandKind.Stages
-
-    let hasDiskCache =
-        match payload with
-        | GroupPayload subs -> subs |> List.exists _.HasDiskCache
-        | ActionPayload _ -> false
-        | StagesPayload stages -> stages |> List.exists _.HasDiskCache
-
-    let consumerSymbols =
-        match payload with
-        | GroupPayload _ -> meta.ReservedSymbols
-        | ActionPayload plan -> Input.unionSymbols [ meta.ReservedSymbols; plan.Symbols ]
-        | StagesPayload stages ->
-            Input.unionSymbols (
-                meta.ReservedSymbols
-                :: (stages |> List.map _.Symbols)
-            )
-
-    /// Primary command name.
-    member _.Name: string = name
-
-    /// Optional human-readable command description.
-    member _.Description: string option = meta.Description
-
-    /// Additional aliases registered for this command.
-    member _.Aliases: string list = meta.Aliases
-
-    /// Static execution classification (<c>Group</c>, <c>Action</c>, or <c>Stages</c>).
-    member _.Kind: CommandKind = kind
-
-    /// <c>true</c> when hidden from standard <c>--help</c> output.
-    member _.Hidden: bool = meta.Hidden
-
-    /// <c>true</c> when any stage or producer in this command subtree uses persistent disk caching.
-    member _.HasDiskCache: bool = hasDiskCache
-
-    /// Direct child subcommands when <c>Kind</c> is <c>Group</c>, or <c>[]</c> otherwise.
-    member _.Subcommands: Command list =
-        match payload with
-        | GroupPayload subs -> subs
-        | _ -> []
-
-    /// Declared top-level stages when <c>Kind</c> is <c>Stages</c>, or <c>[]</c> otherwise.
-    member _.Stages: Stage list =
-        match payload with
-        | StagesPayload stgs -> stgs
-        | _ -> []
-
-    member internal _.Meta: CommandMeta = meta
-    member internal _.Payload: CommandPayload = payload
-    member internal _.ConsumerSymbols: RegisteredSymbol list = consumerSymbols
 
 /// Header-only step carrier for <c>command</c> and <c>cli</c> computation expressions.
 [<Struct; NoEquality; NoComparison>]
@@ -1650,6 +1769,7 @@ module private CliCompilation =
           Error: TextWriter
           EnvReader: string -> string option
           OuterToken: CancellationToken
+          ObserverOpt: IRunObserver option
           mutable Result: RunResult voption }
 
     [<NoEquality; NoComparison>]
@@ -1666,6 +1786,8 @@ module private CliCompilation =
         { Spec: Command
           EffectiveMeta: CommandMeta
           DisplayName: string
+          CommandPath: string list
+          IsExtensionOwned: bool
           SclCommand: System.CommandLine.Command
           BuiltIns: BuiltInOptions
           AllSymbols: RegisteredSymbol list
@@ -1978,56 +2100,61 @@ module private CliCompilation =
         (useJson: bool)
         (quietCommand: bool)
         : IRunRenderer =
-        if useJson then
-            new SilentJsonRenderer (slot.Error, redactor, quietCommand) :> IRunRenderer
-        else
-            let isGha =
-                match slot.EnvReader "GITHUB_ACTIONS" with
-                | Some v -> String.Equals (v.Trim (), "true", StringComparison.OrdinalIgnoreCase)
-                | None -> false
-
-            if isGha then
-                let summaryPath = slot.EnvReader "GITHUB_STEP_SUMMARY"
-                new GitHubActionsRenderer (slot.Output, slot.Error, redactor, summaryPath, quietCommand) :> IRunRenderer
+        let baseRenderer: IRunRenderer =
+            if useJson then
+                new SilentJsonRenderer (slot.Error, redactor, quietCommand) :> IRunRenderer
             else
-                let forceTerminal =
-                    match slot.EnvReader "RANVIER_BUILD_RENDERER" with
-                    | Some v -> String.Equals (v.Trim (), "terminal", StringComparison.OrdinalIgnoreCase)
+                let isGha =
+                    match slot.EnvReader "GITHUB_ACTIONS" with
+                    | Some v -> String.Equals (v.Trim (), "true", StringComparison.OrdinalIgnoreCase)
                     | None -> false
 
-                let isInteractiveTerminal =
-                    forceTerminal
-                    || (not slot.OutputWasOverridden
-                        && not Console.IsOutputRedirected)
-
-                let width =
-                    if
-                        not slot.OutputWasOverridden
-                        && not Console.IsOutputRedirected
-                    then
-                        try
-                            let w = Console.WindowWidth
-                            if w >= 40 then min 120 w else 80
-                        with _ ->
-                            80
-                    else
-                        80
-
-                if isInteractiveTerminal then
-                    let allowPty =
-                        not slot.OutputWasOverridden
-                        && not Console.IsOutputRedirected
-
-                    let colorMode =
-                        match slot.EnvReader "NO_COLOR" with
-                        | Some v when not (String.IsNullOrEmpty v) -> Monochrome
-                        | _ -> TrueColor
-
-                    let caps = { Colors = colorMode; SynchronizedOutput = false }
-
-                    new TerminalRenderer (host, slot.Output, slot.Error, redactor, width, allowPty, caps, quietCommand) :> IRunRenderer
+                if isGha then
+                    let summaryPath = slot.EnvReader "GITHUB_STEP_SUMMARY"
+                    new GitHubActionsRenderer (slot.Output, slot.Error, redactor, summaryPath, quietCommand) :> IRunRenderer
                 else
-                    new PlainRenderer (slot.Output, slot.Error, redactor, width, quietCommand) :> IRunRenderer
+                    let forceTerminal =
+                        match slot.EnvReader "RANVIER_BUILD_RENDERER" with
+                        | Some v -> String.Equals (v.Trim (), "terminal", StringComparison.OrdinalIgnoreCase)
+                        | None -> false
+
+                    let isInteractiveTerminal =
+                        forceTerminal
+                        || (not slot.OutputWasOverridden
+                            && not Console.IsOutputRedirected)
+
+                    let width =
+                        if
+                            not slot.OutputWasOverridden
+                            && not Console.IsOutputRedirected
+                        then
+                            try
+                                let w = Console.WindowWidth
+                                if w >= 40 then min 120 w else 80
+                            with _ ->
+                                80
+                        else
+                            80
+
+                    if isInteractiveTerminal then
+                        let allowPty =
+                            not slot.OutputWasOverridden
+                            && not Console.IsOutputRedirected
+
+                        let colorMode =
+                            match slot.EnvReader "NO_COLOR" with
+                            | Some v when not (String.IsNullOrEmpty v) -> Monochrome
+                            | _ -> TrueColor
+
+                        let caps = { Colors = colorMode; SynchronizedOutput = false }
+
+                        new TerminalRenderer (host, slot.Output, slot.Error, redactor, width, allowPty, caps, quietCommand) :> IRunRenderer
+                    else
+                        new PlainRenderer (slot.Output, slot.Error, redactor, width, quietCommand) :> IRunRenderer
+
+        match slot.ObserverOpt with
+        | Some obs -> new ObservingRunRenderer (baseRenderer, obs, redactor) :> IRunRenderer
+        | None -> baseRenderer
 
     let private formatCycleMessage (redactor: Redactor) (ex: Ranvier.Dag.CycleDetected) : string =
         let rawMsg =
@@ -2181,6 +2308,10 @@ module private CliCompilation =
                                         | AnnotationSeverity.Notice -> slot.Output.WriteLine (formatted)
                                         | AnnotationSeverity.Warning
                                         | AnnotationSeverity.Error -> slot.Error.WriteLine (formatted)
+
+                                    match slot.ObserverOpt with
+                                    | Some obs -> obs.OnAnnotation ([], StepRuntime.maskAnnotation redactor ann)
+                                    | None -> ()
                               Redactor = redactor
                               CancellationToken = execCancelToken }
 
@@ -2322,9 +2453,11 @@ module private CliCompilation =
 
     let compileTree
         (rootSpec: Command)
+        (extraRootSubs: Command list)
+        (extensionOwnedSet: HashSet<Command>)
         (defaultRootNameOpt: string voption)
         (slots: ConditionalWeakTable<ParseResult, InvocationSlot>)
-        : RootCommand * (System.CommandLine.Command -> CompiledNode voption) =
+        : RootCommand * CompiledNode * (System.CommandLine.Command -> CompiledNode voption) =
         let nodeByScl = Dictionary<System.CommandLine.Command, CompiledNode>(HashIdentity.Reference)
 
         let lookupNode (cmd: System.CommandLine.Command) : CompiledNode voption =
@@ -2379,10 +2512,13 @@ module private CliCompilation =
                 else
                     parent.AcceptExitCodes
               Quiet = if child.Quiet.IsSome then child.Quiet else parent.Quiet
-              ReservedSymbols = child.ReservedSymbols }
+              ReservedSymbols = child.ReservedSymbols
+              Extensions = child.Extensions }
 
         let rec buildNode
             (isRoot: bool)
+            (parentPath: string list)
+            (parentExtensionOwned: bool)
             (inheritedMeta: CommandMeta)
             (inheritedRecursiveFlags: HashSet<string>)
             (inheritedRecursiveSymbols: HashSet<Symbol>)
@@ -2393,6 +2529,11 @@ module private CliCompilation =
                     spec.Meta
                 else
                     inheritFromParent inheritedMeta spec.Meta
+
+            let isExtOwned =
+                parentExtensionOwned
+                || extensionOwnedSet.Contains (spec)
+            let currentPath = if isRoot then [] else parentPath @ [ spec.Name ]
 
             let sclCmd: System.CommandLine.Command =
                 if isRoot then
@@ -2492,16 +2633,18 @@ module private CliCompilation =
                     builtInSymbols.Add (reg)
                     ValueSome opt
 
-            let childNodes =
+            let childSpecs =
                 match spec.Payload with
-                | GroupPayload subs ->
-                    subs
-                    |> List.map (fun childSpec ->
-                        let compiledChild = buildNode false effectiveMeta nextRecursiveFlags nextRecursiveSymbols childSpec
+                | GroupPayload subs -> subs
+                | _ -> if isRoot then extraRootSubs else []
 
-                        sclCmd.Subcommands.Add (compiledChild.SclCommand)
-                        compiledChild)
-                | _ -> []
+            let childNodes =
+                childSpecs
+                |> List.map (fun childSpec ->
+                    let compiledChild = buildNode false currentPath isExtOwned effectiveMeta nextRecursiveFlags nextRecursiveSymbols childSpec
+
+                    sclCmd.Subcommands.Add (compiledChild.SclCommand)
+                    compiledChild)
 
             let displayName =
                 if isRoot then
@@ -2532,6 +2675,8 @@ module private CliCompilation =
                 { Spec = spec
                   EffectiveMeta = effectiveMeta
                   DisplayName = displayName
+                  CommandPath = currentPath
+                  IsExtensionOwned = isExtOwned
                   SclCommand = sclCmd
                   BuiltIns = builtIns
                   AllSymbols = allSyms
@@ -2542,20 +2687,11 @@ module private CliCompilation =
             compiled
 
         let rootCompiled =
-            buildNode true CommandMeta.Empty (HashSet<string>(StringComparer.Ordinal)) (HashSet<Symbol>(HashIdentity.Reference)) rootSpec
+            buildNode true [] false CommandMeta.Empty (HashSet<string>(StringComparer.Ordinal)) (HashSet<Symbol>(HashIdentity.Reference)) rootSpec
 
-        (rootCompiled.SclCommand :?> RootCommand), lookupNode
+        (rootCompiled.SclCommand :?> RootCommand), rootCompiled, lookupNode
 
-    let invokeCompiled
-        (rootCommand: RootCommand)
-        (slots: ConditionalWeakTable<ParseResult, InvocationSlot>)
-        (args: seq<string>)
-        (hostOpt: BuildHost option)
-        (outputOpt: TextWriter option)
-        (errorOpt: TextWriter option)
-        (envReaderOpt: (string -> string option) option)
-        (cancellationTokenOpt: CancellationToken option)
-        : RunResult =
+    let private validateArgSequence (args: seq<string>) : string[] =
         if isNull (box args) then
             raise (ArgumentNullException (nameof args))
 
@@ -2565,194 +2701,506 @@ module private CliCompilation =
             if isNull a then
                 raise (ArgumentNullException (nameof args, "CLI argument sequence cannot contain null elements."))
 
-        let resolvedOutput = defaultArg outputOpt Console.Out
-        let resolvedError = defaultArg errorOpt Console.Error
+        argArray
 
-        let resolvedEnvReader =
-            defaultArg envReaderOpt (fun key ->
-                Environment.GetEnvironmentVariable key
-                |> Option.ofObj)
+    let explainCompiled
+        (rootCommand: RootCommand)
+        (lookupNode: System.CommandLine.Command -> CompiledNode voption)
+        (args: seq<string>)
+        (hostOpt: BuildHost option)
+        (envReaderOpt: (string -> string option) option)
+        : Result<ExplainDoc, int * string> =
+        let argArray = validateArgSequence args
 
-        let outerCt = defaultArg cancellationTokenOpt CancellationToken.None
+        AmbientEnvReader.withReader envReaderOpt (fun () ->
+            let pr = rootCommand.Parse (argArray)
 
-        let slot: InvocationSlot =
-            { HostOpt = hostOpt
-              Output = resolvedOutput
-              OutputWasOverridden = outputOpt.IsSome
-              Error = resolvedError
-              EnvReader = resolvedEnvReader
-              OuterToken = outerCt
-              Result = ValueNone }
+            if
+                pr.Errors.Count > 0
+                || (pr.Action :? ParseErrorAction)
+            then
+                use outSw = new StringWriter (NewLine = "\n")
+                use errSw = new StringWriter (NewLine = "\n")
+                let invCfg = InvocationConfiguration ()
+                invCfg.EnableDefaultExceptionHandler <- false
+                invCfg.ProcessTerminationTimeout <- Nullable ()
+                invCfg.Output <- outSw
+                invCfg.Error <- errSw
+                pr.Invoke (invCfg) |> ignore
+                errSw.Flush ()
+                let renderedErr = errSw.ToString().Trim()
 
-        let invCfg = InvocationConfiguration ()
-        invCfg.EnableDefaultExceptionHandler <- false
-        invCfg.ProcessTerminationTimeout <- Nullable ()
-        invCfg.Output <- resolvedOutput
-        invCfg.Error <- resolvedError
+                let fallbackMsg =
+                    if not (String.IsNullOrEmpty renderedErr) then
+                        renderedErr
+                    else
+                        String.Join ("; ", [ for e in pr.Errors -> e.Message ])
 
-        let pr = rootCommand.Parse (argArray)
-        slots.AddOrUpdate (pr, slot)
+                Error (2, fallbackMsg)
+            else
+                let nodeOpt =
+                    match pr.Action with
+                    | :? BoundNodeMarkerAction as marker -> ValueSome marker.Node
+                    | _ -> lookupNode pr.CommandResult.Command
 
-        // 1. Check terminating options (--schema, --help, --version) before error handling
-        match pr.Action with
-        | :? SchemaOptionAction as schemaAct ->
-            let code = schemaAct.Invoke (pr)
-            resolvedOutput.Flush ()
+                match nodeOpt with
+                | ValueNone -> Error (2, "Unable to resolve command for explain.")
+                | ValueSome node ->
+                    let effectiveWorkDir = resolveWorkDir node.EffectiveMeta
 
-            match slot.Result with
-            | ValueSome r -> r
-            | ValueNone ->
-                { ExitCode = code
+                    let ephemeralHostOpt =
+                        match hostOpt with
+                        | Some _ -> None
+                        | None ->
+                            let cacheDirOpt = resolveEffectiveCacheDir effectiveWorkDir node.EffectiveMeta None node.Spec.HasDiskCache
+
+                            Some (new BuildHost ({ BuildHostOptions.Default with CacheDir = cacheDirOpt }))
+
+                    let activeHost =
+                        match hostOpt with
+                        | Some h -> h
+                        | None -> ephemeralHostOpt.Value
+
+                    try
+                        let effectiveCacheDir =
+                            resolveEffectiveCacheDir effectiveWorkDir node.EffectiveMeta activeHost.CacheDir node.Spec.HasDiskCache
+
+                        let bypassDiskCache = isNoCacheActive node pr
+                        let redactor = Redactor ()
+
+                        let subInfos =
+                            node.CompiledSubs
+                            |> List.filter (fun s -> not s.Spec.Hidden)
+                            |> List.map (fun s -> { Name = s.DisplayName; Description = s.EffectiveMeta.Description })
+
+                        let actionStaticOpt =
+                            match node.Spec.Payload with
+                            | ActionPayload plan -> ValueSome plan.StaticCommands
+                            | _ -> ValueNone
+
+                        let explainSpec: ExplainCommandSpec =
+                            { Name = node.DisplayName
+                              Description = node.EffectiveMeta.Description
+                              Kind = node.Spec.Kind
+                              WorkDir = effectiveWorkDir
+                              EffectiveCacheDir = effectiveCacheDir
+                              BaseEnv = buildEnvOverlay node.EffectiveMeta.Env
+                              InheritedEnv = node.EffectiveMeta.Env
+                              BypassDiskCache = bypassDiskCache
+                              ConsumerSymbols = node.Spec.ConsumerSymbols
+                              AllSymbols = node.Spec.ConsumerSymbols
+                              Subcommands = subInfos
+                              ActionStaticCommands = actionStaticOpt
+                              Stages = node.Spec.Stages }
+
+                        try
+                            let explainDoc, _ = Explain.buildExplain activeHost pr redactor explainSpec
+                            Ok explainDoc
+                        with :? Ranvier.Dag.CycleDetected as cycleEx ->
+                            let dummyBuilder = Ranvier.Dag.SnapshotBuilder ()
+
+                            for sym in node.Spec.ConsumerSymbols do
+                                sym.PopulateSnapshot pr redactor dummyBuilder
+
+                            Error (2, formatCycleMessage redactor cycleEx)
+                    finally
+                        match ephemeralHostOpt with
+                        | Some epHost -> epHost.Dispose ()
+                        | None -> ())
+
+    let invokeCompiled
+        (selfApp: CliApp)
+        (extensions: ICliExtension list)
+        (rootCommand: RootCommand)
+        (slots: ConditionalWeakTable<ParseResult, InvocationSlot>)
+        (args: seq<string>)
+        (hostOpt: BuildHost option)
+        (outputOpt: TextWriter option)
+        (errorOpt: TextWriter option)
+        (envReaderOpt: (string -> string option) option)
+        (cancellationTokenOpt: CancellationToken option)
+        (observerOpt: IRunObserver option)
+        (bypassExtensionsOpt: bool option)
+        : RunResult =
+        let argArray = validateArgSequence args
+
+        AmbientEnvReader.withReader envReaderOpt (fun () ->
+            let resolvedOutput = defaultArg outputOpt Console.Out
+            let resolvedError = defaultArg errorOpt Console.Error
+
+            let resolvedEnvReader =
+                defaultArg envReaderOpt (fun key ->
+                    Environment.GetEnvironmentVariable key
+                    |> Option.ofObj)
+
+            let outerCt = defaultArg cancellationTokenOpt CancellationToken.None
+            let bypassExt = defaultArg bypassExtensionsOpt false
+
+            let slot: InvocationSlot =
+                { HostOpt = hostOpt
+                  Output = resolvedOutput
+                  OutputWasOverridden = outputOpt.IsSome
+                  Error = resolvedError
+                  EnvReader = resolvedEnvReader
+                  OuterToken = outerCt
+                  ObserverOpt = observerOpt
+                  Result = ValueNone }
+
+            let invCfg = InvocationConfiguration ()
+            invCfg.EnableDefaultExceptionHandler <- false
+            invCfg.ProcessTerminationTimeout <- Nullable ()
+            invCfg.Output <- resolvedOutput
+            invCfg.Error <- resolvedError
+
+            let pr = rootCommand.Parse (argArray)
+            slots.AddOrUpdate (pr, slot)
+
+            // 1. Check terminating options (--schema, --help, --version) before error handling
+            match pr.Action with
+            | :? SchemaOptionAction as schemaAct ->
+                let code = schemaAct.Invoke (pr)
+                resolvedOutput.Flush ()
+
+                match slot.Result with
+                | ValueSome r -> r
+                | ValueNone ->
+                    { ExitCode = code
+                      Outcome = if code = 0 then Succeeded else Failed
+                      Elapsed = TimeSpan.Zero
+                      Reports = []
+                      Timings = [] }
+
+            | :? ParseErrorAction ->
+                pr.Invoke (invCfg) |> ignore
+                resolvedError.Flush ()
+
+                { ExitCode = 2; Outcome = Failed; Elapsed = TimeSpan.Zero; Reports = []; Timings = [] }
+
+            | _ when pr.Errors.Count > 0 ->
+                pr.Invoke (invCfg) |> ignore
+                resolvedError.Flush ()
+
+                { ExitCode = 2; Outcome = Failed; Elapsed = TimeSpan.Zero; Reports = []; Timings = [] }
+
+            | :? BoundNodeMarkerAction as marker ->
+                let node = marker.Node
+
+                let interceptedOpt =
+                    if
+                        bypassExt
+                        || extensions.IsEmpty
+                        || node.IsExtensionOwned
+                        || node.Spec.Kind = CommandKind.Group
+                        || isExplainActive node pr
+                    then
+                        ValueNone
+                    else
+                        let effectiveWorkDir = resolveWorkDir node.EffectiveMeta
+
+                        let hostCacheDir =
+                            match hostOpt with
+                            | Some h -> h.CacheDir
+                            | None -> None
+
+                        let effectiveCacheDir = resolveEffectiveCacheDir effectiveWorkDir node.EffectiveMeta hostCacheDir node.Spec.HasDiskCache
+
+                        let req: CliInvocationRequest =
+                            { App = selfApp
+                              MatchedCommandPath = node.CommandPath
+                              Args = argArray
+                              EffectiveWorkDir = effectiveWorkDir
+                              EffectiveCacheDir = effectiveCacheDir
+                              EnvReader = envReaderOpt
+                              Output = outputOpt
+                              Error = errorOpt
+                              CancellationToken = outerCt }
+
+                        let mutable rest = extensions
+                        let mutable intercepted = ValueNone
+
+                        while intercepted.IsNone && not rest.IsEmpty do
+                            let ext = rest.Head
+                            rest <- rest.Tail
+                            intercepted <- ext.TryIntercept req
+
+                        intercepted
+
+                match interceptedOpt with
+                | ValueSome interceptedResult ->
+                    resolvedOutput.Flush ()
+                    resolvedError.Flush ()
+                    interceptedResult
+                | ValueNone ->
+                    // Run on dedicated LongRunning wait path so Thread.Interrupt on caller cancels invCts,
+                    // awaits child process tree kill + finally' teardown up to InterruptTeardownGraceMs, and rethrows ThreadInterruptedException!
+                    // invCts is disposed inside workerTask's own finally block so it never races against caller exit.
+                    let invCts = CancellationTokenSource.CreateLinkedTokenSource (outerCt)
+
+                    let workerTask =
+                        Task.Factory
+                            .StartNew(
+                                (fun () ->
+                                    task {
+                                        try
+                                            let effectiveWorkDir = resolveWorkDir node.EffectiveMeta
+
+                                            let ephemeralHostOpt =
+                                                match hostOpt with
+                                                | Some _ -> None
+                                                | None ->
+                                                    let cacheDirOpt =
+                                                        resolveEffectiveCacheDir effectiveWorkDir node.EffectiveMeta None node.Spec.HasDiskCache
+
+                                                    Some (new BuildHost ({ BuildHostOptions.Default with CacheDir = cacheDirOpt }))
+
+                                            let activeHost =
+                                                match hostOpt with
+                                                | Some h -> h
+                                                | None -> ephemeralHostOpt.Value
+
+                                            let cmdTimeoutCts =
+                                                match node.EffectiveMeta.Timeout with
+                                                | ValueSome budget when not (isExplainActive node pr) ->
+                                                    new CancellationTokenSource (budget, activeHost.TimeProvider)
+                                                | _ -> null
+
+                                            let execLinkedCts =
+                                                if isNull cmdTimeoutCts then
+                                                    null
+                                                else
+                                                    CancellationTokenSource.CreateLinkedTokenSource (invCts.Token, cmdTimeoutCts.Token)
+
+                                            let execToken =
+                                                if isNull execLinkedCts then
+                                                    invCts.Token
+                                                else
+                                                    execLinkedCts.Token
+
+                                            try
+                                                return! executeBoundNodeAsync node pr slot activeHost execToken cmdTimeoutCts
+                                            finally
+                                                if not (isNull execLinkedCts) then
+                                                    execLinkedCts.Dispose ()
+
+                                                if not (isNull cmdTimeoutCts) then
+                                                    cmdTimeoutCts.Dispose ()
+
+                                                match ephemeralHostOpt with
+                                                | Some epHost -> epHost.Dispose ()
+                                                | None -> ()
+                                        finally
+                                            invCts.Dispose ()
+                                    }),
+                                CancellationToken.None,
+                                TaskCreationOptions.LongRunning,
+                                TaskScheduler.Default
+                            )
+                            .Unwrap()
+
+                    try
+                        try
+                            (workerTask :> Task).Wait()
+                        with :? AggregateException ->
+                            ()
+
+                        workerTask.GetAwaiter().GetResult()
+                    with :? ThreadInterruptedException as tie ->
+                        try
+                            invCts.Cancel ()
+                        with :? ObjectDisposedException ->
+                            ()
+
+                        let sw = Stopwatch.StartNew ()
+
+                        while not workerTask.IsCompleted
+                              && sw.ElapsedMilliseconds < int64 InterruptTeardownGraceMs do
+                            let remaining =
+                                max
+                                    1
+                                    (InterruptTeardownGraceMs
+                                     - int sw.ElapsedMilliseconds)
+
+                            try
+                                (workerTask :> Task).Wait(remaining) |> ignore
+                            with
+                            | :? ThreadInterruptedException
+                            | :? AggregateException -> ()
+
+                        ExceptionDispatchInfo.Throw tie
+                        Unchecked.defaultof<RunResult>
+
+            | _ ->
+                // Built-in System.CommandLine actions such as HelpAction (--help) and VersionOption (--version)
+                let code = pr.Invoke (invCfg)
+                resolvedOutput.Flush ()
+                resolvedError.Flush ()
+
+                { ExitCode = if code = 0 then 0 else 1
                   Outcome = if code = 0 then Succeeded else Failed
                   Elapsed = TimeSpan.Zero
                   Reports = []
-                  Timings = [] }
+                  Timings = [] })
 
-        | :? ParseErrorAction ->
-            pr.Invoke (invCfg) |> ignore
-            resolvedError.Flush ()
+    let rec private markExtensionSubtree (target: HashSet<Command>) (cmd: Command) : unit =
+        if target.Add (cmd) then
+            for sub in cmd.Subcommands do
+                markExtensionSubtree target sub
 
-            { ExitCode = 2; Outcome = Failed; Elapsed = TimeSpan.Zero; Reports = []; Timings = [] }
-
-        | _ when pr.Errors.Count > 0 ->
-            pr.Invoke (invCfg) |> ignore
-            resolvedError.Flush ()
-
-            { ExitCode = 2; Outcome = Failed; Elapsed = TimeSpan.Zero; Reports = []; Timings = [] }
-
-        | :? BoundNodeMarkerAction as marker ->
-            let node = marker.Node
-
-            // Run on dedicated LongRunning wait path so Thread.Interrupt on caller cancels invCts,
-            // awaits child process tree kill + finally' teardown up to InterruptTeardownGraceMs, and rethrows ThreadInterruptedException!
-            // invCts is disposed inside workerTask's own finally block so it never races against caller exit.
-            let invCts = CancellationTokenSource.CreateLinkedTokenSource (outerCt)
-
-            let workerTask =
-                Task.Factory
-                    .StartNew(
-                        (fun () ->
-                            task {
-                                try
-                                    let effectiveWorkDir = resolveWorkDir node.EffectiveMeta
-
-                                    let ephemeralHostOpt =
-                                        match hostOpt with
-                                        | Some _ -> None
-                                        | None ->
-                                            let cacheDirOpt =
-                                                resolveEffectiveCacheDir effectiveWorkDir node.EffectiveMeta None node.Spec.HasDiskCache
-
-                                            Some (new BuildHost ({ BuildHostOptions.Default with CacheDir = cacheDirOpt }))
-
-                                    let activeHost =
-                                        match hostOpt with
-                                        | Some h -> h
-                                        | None -> ephemeralHostOpt.Value
-
-                                    let cmdTimeoutCts =
-                                        match node.EffectiveMeta.Timeout with
-                                        | ValueSome budget when not (isExplainActive node pr) ->
-                                            new CancellationTokenSource (budget, activeHost.TimeProvider)
-                                        | _ -> null
-
-                                    let execLinkedCts =
-                                        if isNull cmdTimeoutCts then
-                                            null
-                                        else
-                                            CancellationTokenSource.CreateLinkedTokenSource (invCts.Token, cmdTimeoutCts.Token)
-
-                                    let execToken =
-                                        if isNull execLinkedCts then
-                                            invCts.Token
-                                        else
-                                            execLinkedCts.Token
-
-                                    try
-                                        return! executeBoundNodeAsync node pr slot activeHost execToken cmdTimeoutCts
-                                    finally
-                                        if not (isNull execLinkedCts) then
-                                            execLinkedCts.Dispose ()
-
-                                        if not (isNull cmdTimeoutCts) then
-                                            cmdTimeoutCts.Dispose ()
-
-                                        match ephemeralHostOpt with
-                                        | Some epHost -> epHost.Dispose ()
-                                        | None -> ()
-                                finally
-                                    invCts.Dispose ()
-                            }),
-                        CancellationToken.None,
-                        TaskCreationOptions.LongRunning,
-                        TaskScheduler.Default
+    let private registerClaimedCommandNames (claimed: HashSet<string>) (cmd: Command) (checkCollision: bool) : unit =
+        if checkCollision then
+            if not (claimed.Add (cmd.Name)) then
+                raise (
+                    ArgumentException (
+                        "CLI extension command '"
+                        + cmd.Name
+                        + "' collides with an existing subcommand or alias."
                     )
-                    .Unwrap()
+                )
 
-            try
-                try
-                    (workerTask :> Task).Wait()
-                with :? AggregateException ->
-                    ()
+            for a in cmd.Aliases do
+                if
+                    not (String.Equals (a, cmd.Name, StringComparison.Ordinal))
+                    && not (claimed.Add (a))
+                then
+                    raise (
+                        ArgumentException (
+                            "CLI extension alias '"
+                            + a
+                            + "' on '"
+                            + cmd.Name
+                            + "' collides with an existing subcommand or alias."
+                        )
+                    )
+        else
+            claimed.Add (cmd.Name) |> ignore
 
-                workerTask.GetAwaiter().GetResult()
-            with :? ThreadInterruptedException as tie ->
-                try
-                    invCts.Cancel ()
-                with :? ObjectDisposedException ->
-                    ()
+            for a in cmd.Aliases do
+                claimed.Add (a) |> ignore
 
-                let sw = Stopwatch.StartNew ()
+    let createApp (rootSpec: Command) (defaultRootNameOpt: string voption) : CliApp =
+        let extensions = rootSpec.Meta.Extensions
+        let slots = ConditionalWeakTable<ParseResult, InvocationSlot>()
+        let rootEffectiveWorkDir = resolveWorkDir rootSpec.Meta
 
-                while not workerTask.IsCompleted
-                      && sw.ElapsedMilliseconds < int64 InterruptTeardownGraceMs do
-                    let remaining =
-                        max
-                            1
-                            (InterruptTeardownGraceMs
-                             - int sw.ElapsedMilliseconds)
+        let rootEffectiveEnv =
+            StepRuntime.buildContextEnv { StepRuntime.createDefault () with WorkDir = rootEffectiveWorkDir; InheritedEnv = rootSpec.Meta.Env }
 
-                    try
-                        (workerTask :> Task).Wait(remaining) |> ignore
-                    with
-                    | :? ThreadInterruptedException
-                    | :? AggregateException -> ()
+        CliApp (fun selfApp setBackend ->
+            let mutable initialized = false
+            let mutable compiledRootCmd: RootCommand = Unchecked.defaultof<_>
+            let mutable compiledRootNode: CompiledNode = Unchecked.defaultof<_>
+            let mutable compiledLookup: System.CommandLine.Command -> CompiledNode voption = fun _ -> ValueNone
+            let mutable resolvedRootCacheDir: string option =
+                resolveEffectiveCacheDir rootEffectiveWorkDir rootSpec.Meta None rootSpec.HasDiskCache
 
-                ExceptionDispatchInfo.Throw tie
-                Unchecked.defaultof<RunResult>
+            let ensureInitialized () =
+                if not initialized then
+                    raise (InvalidOperationException ("CliApp members cannot be accessed before CLI initialization completes."))
 
-        | _ ->
-            // Built-in System.CommandLine actions such as HelpAction (--help) and VersionOption (--version)
-            let code = pr.Invoke (invCfg)
-            resolvedOutput.Flush ()
-            resolvedError.Flush ()
+            let backend =
+                { new ICliAppBackend with
+                    member _.RootCommand =
+                        ensureInitialized ()
+                        compiledRootCmd
 
-            { ExitCode = if code = 0 then 0 else 1
-              Outcome = if code = 0 then Succeeded else Failed
-              Elapsed = TimeSpan.Zero
-              Reports = []
-              Timings = [] }
+                    member _.EffectiveWorkDir = rootEffectiveWorkDir
 
-/// Compiled CLI application wrapping a <c>System.CommandLine.RootCommand</c> and side-effect-isolated <c>Invoke</c> runner.
-[<Sealed; NoEquality; NoComparison>]
-type CliApp internal (rootSpec: Command, defaultRootNameOpt: string voption) =
-    let slots = ConditionalWeakTable<ParseResult, CliCompilation.InvocationSlot>()
-    let rootCmd, _ = CliCompilation.compileTree rootSpec defaultRootNameOpt slots
+                    member _.EffectiveCacheDir =
+                        ensureInitialized ()
+                        resolvedRootCacheDir
 
-    /// Underlying <c>System.CommandLine.RootCommand</c> tree with all consumer and built-in options registered.
-    member _.RootCommand: RootCommand = rootCmd
+                    member _.EffectiveEnv = rootEffectiveEnv
 
-    /// Parses <c>args</c> and executes the matched command without mutating <c>Console.Out</c>, <c>Environment.CurrentDirectory</c>, or process environment variables.
-    member _.Invoke
-        (
-            args: string seq,
-            ?host: BuildHost,
-            ?output: TextWriter,
-            ?error: TextWriter,
-            ?envReader: string -> string option,
-            ?cancellationToken: CancellationToken
-        ) : RunResult =
-        CliCompilation.invokeCompiled rootCmd slots args host output error envReader cancellationToken
+                    member _.BuildSchema(envReaderOpt) =
+                        ensureInitialized ()
+                        AmbientEnvReader.withReader envReaderOpt (fun () -> SchemaDoc.create (buildCommandSchema compiledRootNode))
+
+                    member _.Explain(args, hostOpt, envReaderOpt) =
+                        ensureInitialized ()
+                        explainCompiled compiledRootCmd compiledLookup args hostOpt envReaderOpt
+
+                    member _.Invoke(args, hostOpt, outputOpt, errorOpt, envReaderOpt, ctOpt, observerOpt, bypassOpt) =
+                        ensureInitialized ()
+                        invokeCompiled
+                            selfApp
+                            extensions
+                            compiledRootCmd
+                            slots
+                            args
+                            hostOpt
+                            outputOpt
+                            errorOpt
+                            envReaderOpt
+                            ctOpt
+                            observerOpt
+                            bypassOpt }
+
+            setBackend backend
+
+            let extensionOwnedSet = HashSet<Command>(HashIdentity.Reference)
+
+            let extCommands =
+                if extensions.IsEmpty then
+                    []
+                else
+                    let getApp () = selfApp
+                    let acc = ResizeArray<Command>()
+
+                    for ext in extensions do
+                        let created = ext.CreateCommands getApp
+
+                        if isNull (box created) then
+                            raise (ArgumentNullException ("CreateCommands", "CLI extension CreateCommands must not return null."))
+
+                        for cmd in created do
+                            if isNull (box cmd) then
+                                raise (ArgumentNullException ("CreateCommands", "CLI extension CreateCommands cannot contain null Command entries."))
+
+                            markExtensionSubtree extensionOwnedSet cmd
+                            acc.Add (cmd)
+
+                    List.ofSeq acc
+
+            let effectiveRootSpec, extraRootSubs =
+                if extCommands.IsEmpty then
+                    rootSpec, []
+                else
+                    match rootSpec.Payload with
+                    | GroupPayload existingSubs ->
+                        let claimed = HashSet<string>(StringComparer.Ordinal)
+
+                        for existing in existingSubs do
+                            registerClaimedCommandNames claimed existing false
+
+                        for extCmd in extCommands do
+                            registerClaimedCommandNames claimed extCmd true
+
+                        Command (rootSpec.Name, rootSpec.Meta, GroupPayload (existingSubs @ extCommands)), []
+                    | ActionPayload _
+                    | StagesPayload _ ->
+                        let defaultMeta =
+                            { CommandMeta.Empty with Description = rootSpec.Meta.Description; ReservedSymbols = rootSpec.Meta.ReservedSymbols }
+
+                        let defaultCmd = Command ("default", defaultMeta, rootSpec.Payload)
+                        let claimed = HashSet<string>(StringComparer.Ordinal)
+                        registerClaimedCommandNames claimed defaultCmd false
+
+                        for extCmd in extCommands do
+                            registerClaimedCommandNames claimed extCmd true
+
+                        rootSpec, (defaultCmd :: extCommands)
+
+            let anyDiskCache =
+                effectiveRootSpec.HasDiskCache
+                || (extraRootSubs |> List.exists _.HasDiskCache)
+
+            resolvedRootCacheDir <- resolveEffectiveCacheDir rootEffectiveWorkDir effectiveRootSpec.Meta None anyDiskCache
+
+            let rc, rn, lookup = compileTree effectiveRootSpec extraRootSubs extensionOwnedSet defaultRootNameOpt slots
+            compiledRootCmd <- rc
+            compiledRootNode <- rn
+            compiledLookup <- lookup
+            initialized <- true)
 
 /// Computation expression builder constructing a <c>CliApp</c> (<c>cli { ... }</c>).
 [<Sealed>]
@@ -2973,23 +3421,23 @@ type CliAppBuilder internal (defaultNameResolver: unit -> string voption) =
 
     /// Finalizes a header-only root CLI into a <c>CliApp</c>.
     member _.Run(h: CommandHeader) : CliApp =
-        CliApp (inner.Run (h), defaultNameResolver ())
+        CliCompilation.createApp (inner.Run (h)) (defaultNameResolver ())
 
     /// Finalizes a group root CLI into a <c>CliApp</c>.
     member _.Run(b: GroupCommandBody) : CliApp =
-        CliApp (inner.Run (b), defaultNameResolver ())
+        CliCompilation.createApp (inner.Run (b)) (defaultNameResolver ())
 
     /// Finalizes a stage-pipeline root CLI into a <c>CliApp</c>.
     member _.Run(b: StageCommandBody) : CliApp =
-        CliApp (inner.Run (b), defaultNameResolver ())
+        CliCompilation.createApp (inner.Run (b)) (defaultNameResolver ())
 
     /// Finalizes an unbound root action CLI into a <c>CliApp</c>.
     member _.Run(s: ActionStep) : CliApp =
-        CliApp (inner.Run (s), defaultNameResolver ())
+        CliCompilation.createApp (inner.Run (s)) (defaultNameResolver ())
 
     /// Finalizes an input-bound root action CLI into a <c>CliApp</c>.
     member _.Run(b: ActionCommandBody) : CliApp =
-        CliApp (inner.Run (b), defaultNameResolver ())
+        CliCompilation.createApp (inner.Run (b)) (defaultNameResolver ())
 
 /// Computation expression builder constructing and immediately invoking a CLI returning its <c>int</c> exit code.
 [<Sealed>]
@@ -3211,27 +3659,27 @@ type RunCliBuilder internal (resolveArgsAndName: unit -> string[] * string vopti
     /// Builds and executes a header-only root CLI returning its exit code.
     member _.Run(h: CommandHeader) : int =
         let argv, nameOpt = resolveArgsAndName ()
-        CliApp(CommandBuilder("cli").Run(h), nameOpt).Invoke(argv).ExitCode
+        (CliCompilation.createApp (CommandBuilder("cli").Run(h)) nameOpt).Invoke(argv).ExitCode
 
     /// Builds and executes a group root CLI returning its exit code.
     member _.Run(b: GroupCommandBody) : int =
         let argv, nameOpt = resolveArgsAndName ()
-        CliApp(CommandBuilder("cli").Run(b), nameOpt).Invoke(argv).ExitCode
+        (CliCompilation.createApp (CommandBuilder("cli").Run(b)) nameOpt).Invoke(argv).ExitCode
 
     /// Builds and executes a stage-pipeline root CLI returning its exit code.
     member _.Run(b: StageCommandBody) : int =
         let argv, nameOpt = resolveArgsAndName ()
-        CliApp(CommandBuilder("cli").Run(b), nameOpt).Invoke(argv).ExitCode
+        (CliCompilation.createApp (CommandBuilder("cli").Run(b)) nameOpt).Invoke(argv).ExitCode
 
     /// Builds and executes an unbound root action CLI returning its exit code.
     member _.Run(s: ActionStep) : int =
         let argv, nameOpt = resolveArgsAndName ()
-        CliApp(CommandBuilder("cli").Run(s), nameOpt).Invoke(argv).ExitCode
+        (CliCompilation.createApp (CommandBuilder("cli").Run(s)) nameOpt).Invoke(argv).ExitCode
 
     /// Builds and executes an input-bound root action CLI returning its exit code.
     member _.Run(b: ActionCommandBody) : int =
         let argv, nameOpt = resolveArgsAndName ()
-        CliApp(CommandBuilder("cli").Run(b), nameOpt).Invoke(argv).ExitCode
+        (CliCompilation.createApp (CommandBuilder("cli").Run(b)) nameOpt).Invoke(argv).ExitCode
 
 /// Auto-opened computation expression builders for <c>command</c>, <c>cli</c>, <c>runCli</c>, and <c>runScriptCli</c>.
 [<AutoOpen>]

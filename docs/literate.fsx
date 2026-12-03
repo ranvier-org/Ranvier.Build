@@ -7,3 +7,4 @@
 #r "System.CommandLine.dll"
 #r "Ranvier.Build.dll"
 #r "Ranvier.Build.Recipes.dll"
+#r "Ranvier.Build.Tui.dll"

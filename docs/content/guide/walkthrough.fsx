@@ -1,8 +1,10 @@
 (**
 ---
 title: End-to-end walkthrough
-description: A type-checked literate F# guide building a multi-command CLI with incremental producers, disk caching, and wire report decoding
-order: 8
+description: >-
+  A type-checked literate F# guide building a multi-command CLI with interactive TUI, incremental
+  producers, disk caching, and wire report decoding
+order: 9
 ---
 *)
 (*** hide ***)
@@ -11,20 +13,25 @@ order: 8
 open System
 open System.IO
 open Ranvier.Build
+open Ranvier.Build.Tui
 open Ranvier.Build.Wire
 
 (**
 # End-to-end walkthrough
 
-This page is a literate `.fsx` script type-checked against `Ranvier.Build.dll` and
-`Ranvier.Build.Recipes.dll` on every documentation build. We will assemble a small tool `forge` that
-combines:
+This page is a literate `.fsx` script type-checked against `Ranvier.Build.dll`,
+`Ranvier.Build.Recipes.dll`, and `Ranvier.Build.Tui.dll` on every documentation build. We will
+assemble a small tool `forge` that combines:
 
 1. Shared typed CLI options (`Opt` and `input { ... }`),
+
 2. A plain CLI subcommand (`ActionCommand`) with custom exit codes and secret-safe output,
+
 3. An early-cutoff `produceFirewall` rule shared across parallel stages,
+
 4. A file-stamped `Stage.cacheByFiles` build stage, and
-5. Programmatic invocation via `BuildHost` and `RunReportDoc.codec`.
+
+5. Interactive `tui` support plus programmatic invocation via `BuildHost` and `RunReportDoc.codec`.
 
 ## 1. Shared options and applicative bundles
 
@@ -152,10 +159,11 @@ let ciCommand: Command =
     }
 
 (**
-## 5. Assembling `CliApp` and decoding wire reports
+## 5. Assembling `CliApp`, `tui`, and decoding wire reports
 
-Combine `checkEnvCommand` and `ciCommand` into a reusable `CliApp`. Callers can invoke it from
-`[<EntryPoint>]`, inspect `--explain` in-memory with a persistent `BuildHost`, or decode saved
+Combine `tui`, `checkEnvCommand`, and `ciCommand` into a reusable `CliApp`. Adding `tui` mounts the
+interactive `forge tui` workspace and AI execution socket bridge, while callers can invoke commands
+from `[<EntryPoint>]`, inspect `--explain` in-memory with a persistent `BuildHost`, or decode saved
 `--report` files via `RunReportDoc.codec`:
 *)
 
@@ -163,6 +171,7 @@ let forgeApp: CliApp =
     cli {
         cliName "forge"
         description "Example CLI and incremental build pipeline"
+        tui
         checkEnvCommand
         ciCommand
     }

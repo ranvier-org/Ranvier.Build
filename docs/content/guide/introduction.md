@@ -1,15 +1,16 @@
 ---
 title: Installation and quick start
-description: Set up Ranvier.Build in a compiled .fsproj, a single-file .fsx script, or a NativeAOT binary
+description: >-
+  Set up Ranvier.Build in a compiled .fsproj, a single-file .fsx script, or a NativeAOT binary
 order: 1
 ---
 
 # Installation and quick start
 
-`Ranvier.Build` and `Ranvier.Build.Recipes` target `net10.0` and compile with `fsc --reflectionfree`
-and `<IsAotCompatible>true</IsAotCompatible>`. You can host them inside a compiled `Build.fsproj`
-console project, run them directly from F# Interactive (`dotnet fsi --exec`), or publish them as a
-single self-contained NativeAOT binary.
+`Ranvier.Build`, `Ranvier.Build.Recipes`, and `Ranvier.Build.Tui` target `net10.0` and compile with
+`fsc --reflectionfree` and `<IsAotCompatible>true</IsAotCompatible>`. You can host them inside a
+compiled `Build.fsproj` console project, run them directly from F# Interactive
+(`dotnet fsi --exec`), or publish them as a single self-contained NativeAOT binary.
 
 ## Compiled `Build.fsproj` (recommended for repositories)
 
@@ -20,6 +21,7 @@ zero NuGet script-resolution overhead in CI:
 dotnet new console -lang F# -o Build
 dotnet add Build/Build.fsproj package Ranvier.Build
 dotnet add Build/Build.fsproj package Ranvier.Build.Recipes
+dotnet add Build/Build.fsproj package Ranvier.Build.Tui
 ```
 
 Author `Build/Program.fs`:
@@ -27,6 +29,7 @@ Author `Build/Program.fs`:
 ```fsharp
 open Ranvier.Build
 open Ranvier.Build.Recipes
+open Ranvier.Build.Tui
 
 let root = __SOURCE_DIRECTORY__ + "/.."
 
@@ -36,6 +39,7 @@ let main argv =
         cliName "build"
         description "Repository build and validation CLI"
         workdir root
+        tui
 
         command "build" {
             description "Restore and compile the solution"
@@ -45,9 +49,10 @@ let main argv =
     }
 ```
 
-Run any command through `dotnet run`:
+Run any command or launch the interactive terminal UI through `dotnet run`:
 
 ```bash
+dotnet run --project Build/Build.fsproj -- tui
 dotnet run --project Build/Build.fsproj -- build -c Release
 dotnet run --project Build/Build.fsproj -- build --explain
 dotnet run --project Build/Build.fsproj -- --schema
@@ -62,12 +67,15 @@ and `.fsx` path automatically via `Args.scriptArgs` and infers the script filena
 ```fsharp
 #r "nuget: Ranvier.Build"
 #r "nuget: Ranvier.Build.Recipes"
+#r "nuget: Ranvier.Build.Tui"
 
 open Ranvier.Build
+open Ranvier.Build.Tui
 
 exit (
     runScriptCli {
         description "Single-file task runner"
+        tui
 
         command "hello" {
             let! name = Opt.string "--name" |> Opt.def "world"
@@ -101,7 +109,8 @@ monomorphic and reflection-free, a CLI built on `Ranvier.Build` publishes cleanl
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.fs" />
-    <PackageReference Include="Ranvier.Build" Version="0.1.0" />
+    <PackageReference Include="Ranvier.Build" Version="0.2.0" />
+    <PackageReference Include="Ranvier.Build.Tui" Version="0.2.0" />
   </ItemGroup>
 </Project>
 ```
@@ -118,8 +127,9 @@ when diagnosing reactive graph telemetry:
 </PropertyGroup>
 
 <ItemGroup>
-  <PackageReference Include="Ranvier.Build$(RanvierPackageSuffix)" Version="0.1.0" />
-  <PackageReference Include="Ranvier.Build.Recipes$(RanvierPackageSuffix)" Version="0.1.0" />
+  <PackageReference Include="Ranvier.Build$(RanvierPackageSuffix)" Version="0.2.0" />
+  <PackageReference Include="Ranvier.Build.Recipes$(RanvierPackageSuffix)" Version="0.2.0" />
+  <PackageReference Include="Ranvier.Build.Tui$(RanvierPackageSuffix)" Version="0.2.0" />
 </ItemGroup>
 ```
 

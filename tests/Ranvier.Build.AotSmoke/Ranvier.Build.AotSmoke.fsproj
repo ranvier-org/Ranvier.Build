@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-  Strict reflection-free NativeAOT smoke binary exercising Ranvier.Build and Ranvier.Build.Recipes:
-  ActionCommand custom exit codes, StageCommand with produceFirewall, Stage.cacheByFiles, typed cmd
-  holes, secret redaction, and bidirectional RunReportDoc.codec round-tripping.
+  Strict reflection-free NativeAOT smoke binary exercising Ranvier.Build, Ranvier.Build.Recipes, and
+  Ranvier.Build.Tui: ActionCommand custom exit codes, StageCommand with produceFirewall, Stage.cacheByFiles,
+  typed cmd holes, secret redaction, bidirectional RunReportDoc.codec round-tripping, headless TuiSession
+  rendering across themes/viewports, and live Unix domain socket bridging.
   `dotnet publish -c Release -r <rid>` fails on any IL2xxx/IL3xxx warning.
   -->
   <PropertyGroup>
@@ -25,11 +26,13 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Ranvier.Build/Ranvier.Build.fsproj" />
     <ProjectReference Include="../../src/Ranvier.Build.Recipes/Ranvier.Build.Recipes.fsproj" />
+    <ProjectReference Include="../../src/Ranvier.Build.Tui/Ranvier.Build.Tui.fsproj" />
   </ItemGroup>
 
   <ItemGroup>
     <TrimmerRootAssembly Include="Ranvier.Build" />
     <TrimmerRootAssembly Include="Ranvier.Build.Recipes" />
+    <TrimmerRootAssembly Include="Ranvier.Build.Tui" />
   </ItemGroup>
 
   <!--
