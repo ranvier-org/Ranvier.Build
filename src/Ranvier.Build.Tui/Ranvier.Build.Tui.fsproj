@@ -13,7 +13,7 @@
     <Description Condition="'$(RanvierTrace)' == 'true'">The traced build of Ranvier.Build.Tui, built against Ranvier.Build.Traced.</Description>
     <PackageTags>build-system;tui;terminal;cli;ai-bridge;aot;ranvier;fsharp</PackageTags>
     <PackageReadmeFile Condition="Exists('$(MSBuildProjectDirectory)/README.md')">README.md</PackageReadmeFile>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <AssemblyVersion>0.0.0.0</AssemblyVersion>
     <RanvierAotClean>true</RanvierAotClean>
     <RanvierExactSiblingVersions>true</RanvierExactSiblingVersions>
