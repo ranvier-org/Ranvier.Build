@@ -11,6 +11,17 @@ open Ranvier.Terminal
 open Ranvier.Terminal.Css
 open Ranvier.Terminal.View
 
+/// Per-invocation observer receiving secret-redacted stage lifecycle, output, and annotation events without mutating <c>BuildHost</c> global signals.
+type IRunObserver =
+    /// Invoked when an active stage scope begins executing at the hierarchical stage path under the given output mode.
+    abstract OnStageStarted: stagePath: string list * mode: StageOutputMode -> unit
+    /// Invoked when a stage emits redacted output text on standard output or standard error.
+    abstract OnStageOutput: stagePath: string list * stream: StdStream * text: string -> unit
+    /// Invoked when an executed, cached, skipped, failed, or cancelled stage scope settles with a redacted <c>ScopeReport</c>.
+    abstract OnStageCompleted: report: ScopeReport -> unit
+    /// Invoked when a step inside the active stage path emits a structured redacted <c>Annotation</c>.
+    abstract OnAnnotation: stagePath: string list * annotation: Annotation -> unit
+
 type internal IRunRenderer =
     inherit IDisposable
     abstract AllowPty: bool * (int * int) voption
@@ -860,3 +871,223 @@ type internal TerminalRenderer
                         slots.Clear ())
                 with :? ObjectDisposedException ->
                     ()
+
+module private ObserverMasking =
+    let maskFailureKind (redactor: Redactor) (failure: FailureKind) : FailureKind =
+        match failure with
+        | FailureKind.ExitCode (cmdText, code, captureOpt) ->
+            let maskedCapture =
+                match captureOpt with
+                | ValueSome cap -> ValueSome { ExitCode = cap.ExitCode; Stdout = redactor.Mask cap.Stdout; Stderr = redactor.Mask cap.Stderr }
+                | ValueNone -> ValueNone
+
+            FailureKind.ExitCode (redactor.Mask cmdText, code, maskedCapture)
+        | FailureKind.StartFailed (cmdText, msg) -> FailureKind.StartFailed (redactor.Mask cmdText, redactor.Mask msg)
+        | FailureKind.TimedOut (lbl, budget) -> FailureKind.TimedOut (redactor.Mask lbl, budget)
+        | FailureKind.DecodeError (cmdText, msg, rawStdout) ->
+            FailureKind.DecodeError (redactor.Mask cmdText, redactor.Mask msg, redactor.Mask rawStdout)
+        | FailureKind.Reported msg -> FailureKind.Reported (redactor.Mask msg)
+        | FailureKind.ExceptionRaised ex ->
+            if isNull ex || isNull ex.Message then
+                FailureKind.ExceptionRaised ex
+            else
+                let maskedMsg = redactor.Mask ex.Message
+
+                if String.Equals (maskedMsg, ex.Message, StringComparison.Ordinal) then
+                    FailureKind.ExceptionRaised ex
+                else
+                    FailureKind.ExceptionRaised (Exception (maskedMsg))
+
+    let rec maskScopeReport (redactor: Redactor) (report: ScopeReport) : ScopeReport =
+        let maskedOutcome =
+            match report.Outcome with
+            | StageOutcome.Skipped (ValueSome reason) -> StageOutcome.Skipped (ValueSome (redactor.Mask reason))
+            | other -> other
+
+        { Name = redactor.Mask report.Name
+          Outcome = maskedOutcome
+          Propagates = report.Propagates
+          Elapsed = report.Elapsed
+          Failures =
+            report.Failures
+            |> List.map (maskFailureKind redactor)
+          Nested =
+            report.Nested
+            |> List.map (maskScopeReport redactor) }
+
+[<Sealed>]
+type internal ObservingRunRenderer(inner: IRunRenderer, observer: IRunObserver, redactor: Redactor) =
+    static let utf8NoBom = UTF8Encoding (encoderShouldEmitUTF8Identifier = false, throwOnInvalidBytes = false)
+    let gate = obj ()
+    let activeStack = ResizeArray<string>()
+    let ptyDecoders = Dictionary<string, Decoder * string list>(StringComparer.Ordinal)
+
+    let resolvePathForStageLocked (maskedStage: string) : string list =
+        let mutable foundIdx = -1
+        let mutable i = activeStack.Count - 1
+
+        while i >= 0 && foundIdx < 0 do
+            if String.Equals (activeStack[i], maskedStage, StringComparison.Ordinal) then
+                foundIdx <- i
+
+            i <- i - 1
+
+        if foundIdx >= 0 then
+            [ for j = 0 to foundIdx do
+                  activeStack[j] ]
+        elif activeStack.Count = 0 then
+            [ maskedStage ]
+        else
+            [ for j = 0 to activeStack.Count - 1 do
+                  activeStack[j] ]
+            @ [ maskedStage ]
+
+    let flushPtyDecoderLocked (rawStageName: string) : (string list * string) voption =
+        let mutable entry = Unchecked.defaultof<Decoder * string list>
+
+        if ptyDecoders.TryGetValue (rawStageName, &entry) then
+            ptyDecoders.Remove (rawStageName) |> ignore
+            let decoder, path = entry
+            let chars = Array.zeroCreate<char> 4
+            let written = decoder.GetChars (Array.empty, 0, 0, chars, 0, true)
+
+            if written > 0 then
+                ValueSome (path, redactor.Mask (String (chars, 0, written)))
+            else
+                ValueNone
+        else
+            ValueNone
+
+    interface IRunRenderer with
+        member _.AllowPty = inner.AllowPty
+
+        member _.OnStageStart stageName depth mode =
+            inner.OnStageStart stageName depth mode
+            let maskedName = redactor.Mask stageName
+
+            let path =
+                lock gate (fun () ->
+                    while activeStack.Count > max 0 depth do
+                        activeStack.RemoveAt (activeStack.Count - 1)
+
+                    activeStack.Add (maskedName)
+                    List.ofSeq activeStack)
+
+            observer.OnStageStarted (path, mode)
+
+        member _.OnStageComplete report depth mode =
+            inner.OnStageComplete report depth mode
+
+            let trailingPty =
+                lock gate (fun () ->
+                    let flushed = flushPtyDecoderLocked report.Name
+
+                    while activeStack.Count > max 0 depth do
+                        activeStack.RemoveAt (activeStack.Count - 1)
+
+                    flushed)
+
+            match trailingPty with
+            | ValueSome (ptyPath, text) when text.Length > 0 -> observer.OnStageOutput (ptyPath, StdStream.Out, text)
+            | _ -> ()
+
+            observer.OnStageCompleted (ObserverMasking.maskScopeReport redactor report)
+
+        member _.OnStageBypassed report depth mode =
+            inner.OnStageBypassed report depth mode
+
+            lock gate (fun () ->
+                while activeStack.Count > max 0 depth do
+                    activeStack.RemoveAt (activeStack.Count - 1))
+
+            observer.OnStageCompleted (ObserverMasking.maskScopeReport redactor report)
+
+        member _.OnStreamChunk stageName kind bytes =
+            inner.OnStreamChunk stageName kind bytes
+
+            match kind with
+            | SubprocessOutputKind.TerminalOutput ->
+                if not (isNull bytes) && bytes.Length > 0 then
+                    let maskedStage = redactor.Mask stageName
+
+                    let path, decodedText =
+                        lock gate (fun () ->
+                            let path = resolvePathForStageLocked maskedStage
+                            let mutable entry = Unchecked.defaultof<Decoder * string list>
+
+                            if not (ptyDecoders.TryGetValue (stageName, &entry)) then
+                                entry <- (utf8NoBom.GetDecoder (), path)
+                                ptyDecoders[stageName] <- entry
+
+                            let decoder, _ = entry
+                            let maxChars = utf8NoBom.GetMaxCharCount (bytes.Length)
+                            let chars = Array.zeroCreate<char> maxChars
+                            let written = decoder.GetChars (bytes, 0, bytes.Length, chars, 0, false)
+                            let text =
+                                if written > 0 then
+                                    redactor.Mask (String (chars, 0, written))
+                                else
+                                    ""
+                            path, text)
+
+                    if decodedText.Length > 0 then
+                        observer.OnStageOutput (path, StdStream.Out, decodedText)
+            | SubprocessOutputKind.StandardOutput
+            | SubprocessOutputKind.StandardError -> ()
+
+        member _.OnStageStreamLine stageName stream inParallel line =
+            inner.OnStageStreamLine stageName stream inParallel line
+            let maskedStage = redactor.Mask stageName
+
+            let shouldEmit, path =
+                lock gate (fun () ->
+                    let isPtyOut =
+                        (stream = StdStream.Out
+                         && ptyDecoders.ContainsKey stageName)
+                    not isPtyOut, resolvePathForStageLocked maskedStage)
+
+            if shouldEmit then
+                let maskedLine = redactor.Mask (if isNull line then "" else line)
+                observer.OnStageOutput (path, stream, maskedLine + "\n")
+
+        member _.OnCapturedFailureLine stageName stream line =
+            inner.OnCapturedFailureLine stageName stream line
+            let maskedStage = redactor.Mask stageName
+            let path = lock gate (fun () -> resolvePathForStageLocked maskedStage)
+            let maskedLine = redactor.Mask (if isNull line then "" else line)
+            observer.OnStageOutput (path, stream, maskedLine + "\n")
+
+        member _.OnWriteLine line =
+            inner.OnWriteLine line
+            let path = lock gate (fun () -> List.ofSeq activeStack)
+            let maskedLine = redactor.Mask (if isNull line then "" else line)
+            observer.OnStageOutput (path, StdStream.Out, maskedLine + "\n")
+
+        member _.OnAnnotation ann =
+            inner.OnAnnotation ann
+            let path = lock gate (fun () -> List.ofSeq activeStack)
+            observer.OnAnnotation (path, StepRuntime.maskAnnotation redactor ann)
+
+        member _.RenderSummary summary =
+            inner.RenderSummary summary
+
+        member _.Dispose() =
+            let pendingFlushes =
+                lock gate (fun () ->
+                    let keys = Seq.toArray ptyDecoders.Keys
+                    let flushed = ResizeArray<string list * string>()
+
+                    for k in keys do
+                        match flushPtyDecoderLocked k with
+                        | ValueSome pair -> flushed.Add pair
+                        | ValueNone -> ()
+
+                    ptyDecoders.Clear ()
+                    activeStack.Clear ()
+                    flushed.ToArray ())
+
+            for ptyPath, text in pendingFlushes do
+                if text.Length > 0 then
+                    observer.OnStageOutput (ptyPath, StdStream.Out, text)
+
+            inner.Dispose ()

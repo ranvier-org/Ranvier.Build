@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Tailcalls>false</Tailcalls>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Ranvier.Build.Tui</RootNamespace>
+    <AssemblyName>Ranvier.Build.Tui</AssemblyName>
+    <PackageId>Ranvier.Build.Tui</PackageId>
+    <PackageId Condition="'$(RanvierTrace)' == 'true'">$(PackageId).Traced</PackageId>
+    <Title>Ranvier.Build.Tui</Title>
+    <Description>Interactive terminal UI, live theme switcher, PTY shell passthrough, and low-overhead AI execution socket bridge for Ranvier.Build CLIs.</Description>
+    <Description Condition="'$(RanvierTrace)' == 'true'">The traced build of Ranvier.Build.Tui, built against Ranvier.Build.Traced.</Description>
+    <PackageTags>build-system;tui;terminal;cli;ai-bridge;aot;ranvier;fsharp</PackageTags>
+    <PackageReadmeFile Condition="Exists('$(MSBuildProjectDirectory)/README.md')">README.md</PackageReadmeFile>
+    <Version>0.1.0</Version>
+    <AssemblyVersion>0.0.0.0</AssemblyVersion>
+    <RanvierAotClean>true</RanvierAotClean>
+    <RanvierExactSiblingVersions>true</RanvierExactSiblingVersions>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <WarnOn>$(WarnOn);3390</WarnOn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Themes.fs" />
+    <None Include="../../LICENSE" Condition="Exists('../../LICENSE')" Pack="true" PackagePath="licenses/Ranvier.Build.Tui/" />
+    <None Include="README.md" Condition="Exists('README.md')" Pack="true" PackagePath="/" />
+    <None Include="../../brand/icon/ranvier-icon.png" Condition="Exists('../../brand/icon/ranvier-icon.png')" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Update="FSharp.Core" Version="9.0.100" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ranvier.Build/Ranvier.Build.fsproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RanvierTrace)' == 'true'">
+    <AssemblyMetadata Include="RanvierTrace" Value="true" />
+  </ItemGroup>
+</Project>

@@ -83,11 +83,17 @@ type FailureContext internal (stageName: string, primary: FailureKind, secondary
             | Some nr -> ValueSome nr.Value
             | None -> ValueNone
 
-type internal StageOutputMode =
+/// Controls how a <c>Stage</c> streams or buffers subprocess and step output.
+type StageOutputMode =
+    /// Inherits the enclosing stage or command output mode (defaulting to <c>VerboseOutput</c> at the root).
     | InheritedOutput
+    /// Streams subprocess and step output live to the active renderer and observer.
     | VerboseOutput
+    /// Buffers step output silently unless the stage fails, dumping captured lines on failure.
     | CaptureOutput
+    /// Suppresses live subprocess output and stage status banners while keeping structured annotations active.
     | QuietOutput
+    /// Suppresses all stage status banners, live subprocess output, and <c>WriteLine</c> messages while keeping structured annotations active.
     | SilentOutput
 
 [<NoEquality; NoComparison>]

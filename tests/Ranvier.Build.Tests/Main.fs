@@ -23,7 +23,8 @@ let allTests =
               CacheAndWireTests.tests
               CommandAndExplainTests.tests
               CompilerNegativeTests.tests
-              RecipesTests.tests ]
+              RecipesTests.tests
+              ExtensionAndObserverTests.tests ]
     )
 
 [<EntryPoint>]

@@ -22,6 +22,7 @@
     <Compile Include="CommandAndExplainTests.fs" />
     <Compile Include="CompilerNegativeTests.fs" />
     <Compile Include="RecipesTests.fs" />
+    <Compile Include="ExtensionAndObserverTests.fs" />
     <Compile Include="Main.fs" />
   </ItemGroup>
 
@@ -35,6 +36,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Ranvier.Build\Ranvier.Build.fsproj" />
     <ProjectReference Include="..\..\src\Ranvier.Build.Recipes\Ranvier.Build.Recipes.fsproj" />
+    <ProjectReference Include="..\..\src\Ranvier.Build.Tui\Ranvier.Build.Tui.fsproj" />
     <ProjectReference Include="..\Fixtures\ChildProbe\ChildProbe.csproj" />
   </ItemGroup>
 </Project>

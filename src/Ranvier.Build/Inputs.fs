@@ -117,6 +117,28 @@ type Input<'T> internal () =
     /// Resolves the typed value from a <see cref="T:System.CommandLine.ParseResult"/> and registers any sensitive leaf values in the invocation <see cref="T:Ranvier.Build.Redactor"/>.
     abstract Read: ParseResult * Redactor -> 'T
 
+module internal AmbientEnvReader =
+    let private slot = AsyncLocal<(string -> string option) voption>()
+
+    let read (key: string) : string option =
+        match slot.Value with
+        | ValueSome reader -> reader key
+        | ValueNone ->
+            Environment.GetEnvironmentVariable key
+            |> Option.ofObj
+
+    let withReader (readerOpt: (string -> string option) option) (work: unit -> 'T) : 'T =
+        match readerOpt with
+        | None -> work ()
+        | Some reader ->
+            let previous = slot.Value
+            slot.Value <- ValueSome reader
+
+            try
+                work ()
+            finally
+                slot.Value <- previous
+
 module internal InputInternal =
     type BuiltLeaf<'Sym, 'T> = { Meta: LeafSnapshotMeta; Populate: 'Sym -> ParseResult -> 'T -> Ranvier.Dag.SnapshotBuilder -> unit }
 
@@ -1286,7 +1308,7 @@ type Opt =
     /// Lazily resolves a fallback default for an optional string option from a process environment variable on each parse.
     static member defFromEnv(envVar: string) : Opt<string option> -> Opt<string option> =
         InputInternal.requireNonEmptyName (nameof envVar) envVar
-        Opt.defFromEnv (Environment.GetEnvironmentVariable >> Option.ofObj) envVar
+        Opt.defFromEnv AmbientEnvReader.read envVar
 
     /// Marks an option as explicitly required on the command line even if a default was configured.
     static member required(opt: Opt<'T>) : Opt<'T> =
