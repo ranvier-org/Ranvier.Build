@@ -70,8 +70,7 @@ let testStage =
 - **Outer SDK host hygiene**: Every `Dotnet.Stages` invocation unsets inherited host MSBuild SDK
   variables (`MSBUILD_EXE_PATH`, `MSBuildExtensionsPath`, `MSBuildSDKsPath`,
   `MSBuildLoadMicrosoftTargetsReadOnly`, and `MSBUILDENSURESTDOUTFORTASKPROCESSES`) inside the child
-  environment so invoking `dotnet run --project Build/Build.fsproj` from a directory with a
-  different SDK version never overrides your repository's `global.json`.
+  environment so child SDK processes resolve the repository's `global.json`.
 
 ## Batched Fantomas formatting (`Dotnet.Stages.fantomas`)
 

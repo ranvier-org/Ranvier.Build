@@ -403,11 +403,15 @@ let private terminalTabTests =
                   Expect.equal session.ActiveTab.Peek TuiTab.TerminalTab "Typing '1' inside focused 4 Terminal must NOT switch tabs"
                   Expect.isFalse session.ShouldExit "Pressing Escape inside focused 4 Terminal must NOT exit TUI"
 
-                  waitUntil
-                      5000
-                      (fun () -> session.RenderFrame (frame) |> ignore)
-                      (fun () -> (frameText frame).Contains("probe>1<ESC>hi", StringComparison.Ordinal))
-                      "ChildProbe echoed 'probe>1<ESC>hi'"
+                  try
+                      waitUntil
+                          5000
+                          (fun () -> session.RenderFrame (frame) |> ignore)
+                          (fun () -> (frameText frame).Contains("probe>1<ESC>hi", StringComparison.Ordinal))
+                          "ChildProbe echoed 'probe>1<ESC>hi'"
+                  with _ ->
+                      Console.Error.WriteLine (frameText frame)
+                      reraise ()
 
                   // Start a run while on TerminalTab -> RUNS appears on left, COMMANDS stays hidden
                   Expect.isSome (session.StartCommandRun "quick") "Expected quick run to start"

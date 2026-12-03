@@ -1,4 +1,5 @@
 .superpowers/
+/.artifacts/
 .ranvier-build/
 bin/
 obj/

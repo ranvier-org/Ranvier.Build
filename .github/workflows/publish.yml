@@ -35,6 +35,8 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      - uses: ./.github/actions/cache-build
+      - run: ./build.sh --schema > /dev/null
       - uses: actions/download-artifact@v8
         with:
           name: nuget-packages
@@ -49,4 +51,6 @@ jobs:
       - name: Publish packages validated by CI
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push 'bin/*.nupkg' --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+        run: |
+          : "${NUGET_API_KEY:?NuGet trusted publishing returned an empty key}"
+          ./build.sh push-packages

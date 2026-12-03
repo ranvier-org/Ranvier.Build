@@ -1,0 +1,9 @@
+name: Cache native Build runner
+description: Reuse the runner compiled from this repository's Build inputs
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      with:
+        path: .artifacts/build
+        key: native-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Build/**', '!Build/**/bin/**', '!Build/**/obj/**', '!Build/**/__pycache__/**', 'Directory.Build.props', 'Directory.Build.targets', 'global.json', '[Nn][Uu][Gg][Ee][Tt].[Cc][Oo][Nn][Ff][Ii][Gg]') }}

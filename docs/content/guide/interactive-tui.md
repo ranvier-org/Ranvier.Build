@@ -48,7 +48,7 @@ let main argv =
 Launch the interactive workspace from any terminal:
 
 ```bash
-dotnet run --project Build/Build.fsproj -- tui
+./build.sh tui
 ```
 
 Notice that `tui` registers itself as an `ActionCommand` in `--help` and `--schema`, while
