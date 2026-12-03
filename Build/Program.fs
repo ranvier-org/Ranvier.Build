@@ -87,6 +87,43 @@ module Stages =
                       OutputDir = "artifacts/aot"
                       ExecutableName = "Ranvier.Build.AotSmoke"
                       Rid = RuntimeInformation.RuntimeIdentifier }
+
+                stage "publish and verify NativeAOT Build driver" {
+                    let rid = RuntimeInformation.RuntimeIdentifier
+                    let hostPath =
+                        Environment.GetEnvironmentVariable "PATH"
+                        |> Option.ofObj
+                        |> Option.defaultValue ""
+
+                    env "PATH" (Dotnet.sanitizedAotPath hostPath)
+                    cmd
+                        $"dotnet publish Build/Build.fsproj -c Release -r {rid} -p:PublishAot=true -p:TrimmerSingleWarn=false -p:TreatWarningsAsErrors=true -o artifacts/aot-driver"
+
+                    proc {
+                        let! ctx = Proc.context
+                        let exeName =
+                            if OperatingSystem.IsWindows () then
+                                "Build.exe"
+                            else
+                                "Build"
+                        let driverExe = Path.Combine (ctx.WorkDir, "artifacts", "aot-driver", exeName)
+                        let! schemaOut = Proc.text (Cmd.exec driverExe [ "--schema" ])
+
+                        match Ranvier.Build.Wire.SchemaDoc.codec.Decode schemaOut with
+                        | Ok doc when
+                            doc.Command.Subcommands
+                            |> List.exists (fun c -> c.Name = "tui")
+                            ->
+                            ()
+                        | Ok _ -> return! Proc.fail "NativeAOT Build driver --schema output did not list 'tui'."
+                        | Error err ->
+                            return!
+                                Proc.fail (
+                                    "Failed to decode NativeAOT Build driver --schema JSON: "
+                                    + err.Message
+                                )
+                    }
+                }
             }
         }
         |> Stage.whenNot Dotnet.Opts.skipTests "--skip-tests enabled"

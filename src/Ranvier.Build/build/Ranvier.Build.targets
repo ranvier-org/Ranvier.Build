@@ -1,0 +1,15 @@
+<Project>
+  <!--
+  When an F# project referencing Ranvier.Build publishes with NativeAOT (`PublishAot=true`),
+  enable `fsc --reflectionfree` and `Tailcalls=false` by default so F# records and unions in the
+  consumer project do not emit synthetic `%+A` `ToString()` calls into `FSharp.Core` (`IL2104` /
+  `IL3053`). Consumers can opt out with `<RanvierBuildReflectionFree>false</RanvierBuildReflectionFree>`.
+  -->
+  <PropertyGroup Condition="'$(RanvierBuildReflectionFree)' == '' and '$(PublishAot)' == 'true'">
+    <RanvierBuildReflectionFree>true</RanvierBuildReflectionFree>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RanvierBuildReflectionFree)' == 'true' and '$(MSBuildProjectExtension)' == '.fsproj'">
+    <OtherFlags Condition="!$(OtherFlags.Contains('--reflectionfree'))">$(OtherFlags) --reflectionfree</OtherFlags>
+    <Tailcalls Condition="'$(Tailcalls)' == ''">false</Tailcalls>
+  </PropertyGroup>
+</Project>
