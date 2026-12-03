@@ -965,7 +965,8 @@ module internal Views =
                 Node.setStyle [ Css.visible false ] rootDescLabel
 
             Node.setStyle
-                [ Css.height (Css.cells 1)
+                [ Css.direction Row
+                  Css.height (Css.cells 1)
                   Css.width (Css.flex 1)
                   Css.gap 1
                   Css.backgroundColor theme.SurfaceAltBg
@@ -979,7 +980,7 @@ module internal Views =
                 (Css.height (Css.cells 1)
                  :: subtleButtonDeclarations theme themeBtn.Focused)
                 themeBtn
-            Node.setStyle [ Css.height (Css.cells 1); Css.backgroundColor theme.SurfaceAltBg ] spacer
+            Node.setStyle [ Css.width (Css.flex 1); Css.height (Css.cells 1); Css.backgroundColor theme.SurfaceAltBg ] spacer
             Node.setStyle [ Css.height (Css.cells 1); Css.color theme.Danger; Css.backgroundColor theme.SurfaceAltBg ] quitBtn
 
             let setTabStyle (isAct: bool) (btn: Node) =
@@ -1700,7 +1701,7 @@ module internal Views =
                     + wdElided
                 Node.setText (elideSingleLine (max 10 (w - 9)) compactLine) compactStatusText
                 Node.setStyle [ Css.height (Css.cells 1); Css.color theme.CanvasFg; Css.backgroundColor theme.SurfaceAltBg ] compactStatusText
-                Node.setStyle [ Css.height (Css.cells 1); Css.backgroundColor theme.SurfaceAltBg ] compactStatusSpacer
+                Node.setStyle [ Css.width (Css.flex 1); Css.height (Css.cells 1); Css.backgroundColor theme.SurfaceAltBg ] compactStatusSpacer
                 Node.setStyle [ Css.height (Css.cells 1); Css.color theme.Accent; Css.backgroundColor theme.SurfaceAltBg ] sysPillBtn
                 Node.setStyle
                     [ Css.direction Row; Css.height (Css.cells 1); Css.width (Css.flex 1); Css.backgroundColor theme.SurfaceAltBg ]

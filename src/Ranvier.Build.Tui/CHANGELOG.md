@@ -2,6 +2,7 @@
 force_version: 0.2.0
 include:
   - ../Ranvier.Build/
+  - ../Ranvier.Build.Recipes/
   - ../../Directory.Build.props
 depends_on:
   - ../Ranvier.Build/

@@ -38,5 +38,6 @@
     <!-- Builds the libraries and their XML documentation beside docs.dll so FSharpApi reads them. -->
     <ProjectReference Include="../src/Ranvier.Build/Ranvier.Build.fsproj" />
     <ProjectReference Include="../src/Ranvier.Build.Recipes/Ranvier.Build.Recipes.fsproj" />
+    <ProjectReference Include="../src/Ranvier.Build.Tui/Ranvier.Build.Tui.fsproj" />
   </ItemGroup>
 </Project>

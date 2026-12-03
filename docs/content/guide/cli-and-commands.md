@@ -1,6 +1,8 @@
 ---
 title: Commands and CLI trees
-description: Author standalone CLI actions, subcommand hierarchies, and build stage pipelines in one computation expression
+description: >-
+  Author standalone CLI actions, subcommand hierarchies, and build stage pipelines in one
+  computation expression
 order: 2
 ---
 
@@ -146,6 +148,8 @@ Inside `command "..." { ... }` and `cli { ... }`, directives can be yielded dire
 | `quiet` / `verbose` | Suppresses stage chrome and streamed lines (`quiet`), or overrides an inherited `quiet` (`verbose`). |
 | `cacheDir "path"` | Overrides the `Ranvier.Persistence` disk-cache directory for `Stage.cacheByFiles` and `Produce.cacheByFiles`. |
 | `reserve opt` | Reserves a consumer `Opt`/`Arg` on the command, suppressing any conflicting built-in flag of the same name. |
+| `extension ext` | Registers an `ICliExtension` adding synthetic subcommands or pre-execution interception on `cli` / `runCli`. |
+| `tui` / `tuiWith fn` | Mounts the interactive `tui` subcommand and AI socket bridge from `Ranvier.Build.Tui` (see [Interactive TUI and AI bridge](interactive-tui.md)). |
 
 Already-constructed `Command` values (such as commands returned from `Ranvier.Build.Recipes`) can
 also be customized with `Command.description`, `Command.alias`, `Command.aliases`, `Command.hidden`,

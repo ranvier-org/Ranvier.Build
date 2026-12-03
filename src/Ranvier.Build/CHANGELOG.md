@@ -2,6 +2,7 @@
 last_commit_released: 1a618c76e0595dd7e1008e36df3a054d8981b86c
 include:
   - ../Ranvier.Build.Recipes/
+  - ../Ranvier.Build.Tui/
   - ../../Directory.Build.props
 updaters:
   - xml:

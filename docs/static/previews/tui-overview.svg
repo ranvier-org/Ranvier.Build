@@ -1,0 +1,663 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1008 588" width="1008" height="588" role="img" aria-label="Ranvier.Build.Tui interactive terminal workspace">
+  <style>
+    .t { font-family: 'JetBrains Mono', 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', ui-monospace, monospace; font-size: 13px; white-space: pre; font-variant-ligatures: none; }
+    .b { font-weight: 700; }
+    .d { opacity: 0.75; }
+    .u { text-decoration: underline; }
+  </style>
+  <rect x="0" y="0" width="1008" height="588" fill="#0b1120" />
+  <rect x="8" y="6" width="56" height="18" fill="#38bdf8" />
+  <rect x="64" y="6" width="496" height="18" fill="#1e293b" />
+  <rect x="560" y="6" width="104" height="18" fill="#38bdf8" />
+  <rect x="664" y="6" width="336" height="18" fill="#1e293b" />
+  <rect x="8" y="24" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="24" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="42" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="42" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="60" width="40" height="18" fill="#0f172a" />
+  <rect x="48" y="60" width="184" height="18" fill="#162033" />
+  <rect x="232" y="60" width="16" height="18" fill="#0f172a" />
+  <rect x="256" y="60" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="78" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="78" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="96" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="96" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="114" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="114" width="16" height="18" fill="#0f172a" />
+  <rect x="272" y="114" width="712" height="18" fill="#1e293b" />
+  <rect x="984" y="114" width="16" height="18" fill="#0f172a" />
+  <rect x="8" y="132" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="132" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="150" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="150" width="168" height="18" fill="#0f172a" />
+  <rect x="424" y="150" width="128" height="18" fill="#162033" />
+  <rect x="552" y="150" width="448" height="18" fill="#0f172a" />
+  <rect x="8" y="168" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="168" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="186" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="186" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="204" width="16" height="18" fill="#0f172a" />
+  <rect x="24" y="204" width="200" height="18" fill="#e2e8f0" />
+  <rect x="224" y="204" width="24" height="18" fill="#0f172a" />
+  <rect x="256" y="204" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="222" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="222" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="240" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="240" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="258" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="258" width="160" height="18" fill="#0f172a" />
+  <rect x="416" y="258" width="568" height="18" fill="#162033" />
+  <rect x="984" y="258" width="16" height="18" fill="#0f172a" />
+  <rect x="8" y="276" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="276" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="294" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="294" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="312" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="312" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="330" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="330" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="348" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="348" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="366" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="366" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="384" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="384" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="402" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="402" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="420" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="420" width="744" height="18" fill="#0f172a" />
+  <rect x="256" y="438" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="456" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="456" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="474" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="474" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="492" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="492" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="510" width="16" height="18" fill="#0f172a" />
+  <rect x="24" y="510" width="208" height="18" fill="#1d3557" />
+  <rect x="232" y="510" width="16" height="18" fill="#0f172a" />
+  <rect x="256" y="510" width="16" height="18" fill="#0f172a" />
+  <rect x="272" y="510" width="160" height="18" fill="#38bdf8" />
+  <rect x="432" y="510" width="16" height="18" fill="#0f172a" />
+  <rect x="448" y="510" width="216" height="18" fill="#1e293b" />
+  <rect x="664" y="510" width="16" height="18" fill="#0f172a" />
+  <rect x="680" y="510" width="232" height="18" fill="#1e293b" />
+  <rect x="912" y="510" width="88" height="18" fill="#0f172a" />
+  <rect x="8" y="528" width="240" height="18" fill="#0f172a" />
+  <rect x="256" y="528" width="744" height="18" fill="#0f172a" />
+  <rect x="8" y="546" width="992" height="18" fill="#1e293b" />
+  <path d="M 12 42 Q 12 33 16 33" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <line x1="16" y1="33" x2="24" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="24" y1="33" x2="32" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="32" y1="33" x2="40" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="40" y1="33" x2="48" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="48" y1="33" x2="56" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="56" y1="33" x2="64" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="64" y1="33" x2="72" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="72" y1="33" x2="80" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="80" y1="33" x2="88" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="88" y1="33" x2="96" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="96" y1="33" x2="104" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="104" y1="33" x2="112" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="112" y1="33" x2="120" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="120" y1="33" x2="128" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="128" y1="33" x2="136" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="136" y1="33" x2="144" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="144" y1="33" x2="152" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="152" y1="33" x2="160" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="160" y1="33" x2="168" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="168" y1="33" x2="176" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="176" y1="33" x2="184" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="184" y1="33" x2="192" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="192" y1="33" x2="200" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="200" y1="33" x2="208" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="208" y1="33" x2="216" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="216" y1="33" x2="224" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="224" y1="33" x2="232" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="232" y1="33" x2="240" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <path d="M 240 33 Q 244 33 244 42" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <path d="M 260 42 Q 260 33 264 33" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <line x1="264" y1="33" x2="272" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="272" y1="33" x2="280" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="280" y1="33" x2="288" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="288" y1="33" x2="296" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="296" y1="33" x2="304" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="304" y1="33" x2="312" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="312" y1="33" x2="320" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="320" y1="33" x2="328" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="328" y1="33" x2="336" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="336" y1="33" x2="344" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="344" y1="33" x2="352" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="352" y1="33" x2="360" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="360" y1="33" x2="368" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="368" y1="33" x2="376" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="376" y1="33" x2="384" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="384" y1="33" x2="392" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="392" y1="33" x2="400" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="400" y1="33" x2="408" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="408" y1="33" x2="416" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="416" y1="33" x2="424" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="424" y1="33" x2="432" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="432" y1="33" x2="440" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="440" y1="33" x2="448" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="448" y1="33" x2="456" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="456" y1="33" x2="464" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="464" y1="33" x2="472" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="472" y1="33" x2="480" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="480" y1="33" x2="488" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="488" y1="33" x2="496" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="496" y1="33" x2="504" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="504" y1="33" x2="512" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="512" y1="33" x2="520" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="520" y1="33" x2="528" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="528" y1="33" x2="536" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="536" y1="33" x2="544" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="544" y1="33" x2="552" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="552" y1="33" x2="560" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="560" y1="33" x2="568" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="568" y1="33" x2="576" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="576" y1="33" x2="584" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="584" y1="33" x2="592" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="592" y1="33" x2="600" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="600" y1="33" x2="608" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="608" y1="33" x2="616" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="616" y1="33" x2="624" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="624" y1="33" x2="632" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="632" y1="33" x2="640" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="640" y1="33" x2="648" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="648" y1="33" x2="656" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="656" y1="33" x2="664" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="664" y1="33" x2="672" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="672" y1="33" x2="680" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="680" y1="33" x2="688" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="688" y1="33" x2="696" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="696" y1="33" x2="704" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="704" y1="33" x2="712" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="712" y1="33" x2="720" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="720" y1="33" x2="728" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="728" y1="33" x2="736" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="736" y1="33" x2="744" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="744" y1="33" x2="752" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="752" y1="33" x2="760" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="760" y1="33" x2="768" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="768" y1="33" x2="776" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="776" y1="33" x2="784" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="784" y1="33" x2="792" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="792" y1="33" x2="800" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="800" y1="33" x2="808" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="808" y1="33" x2="816" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="816" y1="33" x2="824" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="824" y1="33" x2="832" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="832" y1="33" x2="840" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="840" y1="33" x2="848" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="848" y1="33" x2="856" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="856" y1="33" x2="864" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="864" y1="33" x2="872" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="872" y1="33" x2="880" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="880" y1="33" x2="888" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="888" y1="33" x2="896" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="896" y1="33" x2="904" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="904" y1="33" x2="912" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="912" y1="33" x2="920" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="920" y1="33" x2="928" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="928" y1="33" x2="936" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="936" y1="33" x2="944" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="944" y1="33" x2="952" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="952" y1="33" x2="960" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="960" y1="33" x2="968" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="968" y1="33" x2="976" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="976" y1="33" x2="984" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="984" y1="33" x2="992" y2="33" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <path d="M 992 33 Q 996 33 996 42" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <line x1="12" y1="42" x2="12" y2="60" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="244" y1="42" x2="244" y2="60" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="42" x2="260" y2="60" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="42" x2="996" y2="60" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="60" x2="12" y2="78" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="244" y1="60" x2="244" y2="78" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="60" x2="260" y2="78" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="60" x2="996" y2="78" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="78" x2="12" y2="96" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="244" y1="78" x2="244" y2="96" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="78" x2="260" y2="96" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="78" x2="996" y2="96" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="96" x2="12" y2="114" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="96" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="96" x2="244" y2="114" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="96" x2="260" y2="114" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="96" x2="996" y2="114" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="114" x2="12" y2="132" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="114" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="114" x2="244" y2="132" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="114" x2="260" y2="132" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="114" x2="996" y2="132" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="132" x2="12" y2="150" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="132" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="132" x2="244" y2="150" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="132" x2="260" y2="150" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="132" x2="996" y2="150" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="150" x2="12" y2="168" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="150" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="150" x2="244" y2="168" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="150" x2="260" y2="168" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="150" x2="996" y2="168" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="168" x2="12" y2="186" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="168" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="168" x2="244" y2="186" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="168" x2="260" y2="186" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="168" x2="996" y2="186" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="186" x2="12" y2="204" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="186" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="186" x2="244" y2="204" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="186" x2="260" y2="204" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="186" x2="996" y2="204" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="204" x2="12" y2="222" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="204" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="204" x2="244" y2="222" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="204" x2="260" y2="222" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="204" x2="996" y2="222" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="222" x2="12" y2="240" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="222" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="222" x2="244" y2="240" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="222" x2="260" y2="240" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="222" x2="996" y2="240" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="240" x2="12" y2="258" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="240" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="240" x2="244" y2="258" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="240" x2="260" y2="258" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="240" x2="996" y2="258" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="258" x2="12" y2="276" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="258" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="258" x2="244" y2="276" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="258" x2="260" y2="276" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="258" x2="996" y2="276" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="276" x2="12" y2="294" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="276" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="276" x2="244" y2="294" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="276" x2="260" y2="294" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="276" x2="996" y2="294" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="294" x2="12" y2="312" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="294" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="294" x2="244" y2="312" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="294" x2="260" y2="312" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="294" x2="996" y2="312" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="312" x2="12" y2="330" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="312" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="312" x2="244" y2="330" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="312" x2="260" y2="330" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="312" x2="996" y2="330" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="330" x2="12" y2="348" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="225.5" y="330" width="5" height="18" rx="1.5" fill="#e2e8f0" opacity="0.65" />
+  <line x1="244" y1="330" x2="244" y2="348" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="330" x2="260" y2="348" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="330" x2="996" y2="348" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="348" x2="12" y2="366" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="226.5" y="348" width="3" height="18" fill="#e2e8f0" opacity="0.22" />
+  <line x1="244" y1="348" x2="244" y2="366" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="348" x2="260" y2="366" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="348" x2="996" y2="366" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="366" x2="12" y2="384" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="226.5" y="366" width="3" height="18" fill="#e2e8f0" opacity="0.22" />
+  <line x1="244" y1="366" x2="244" y2="384" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="366" x2="260" y2="384" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="366" x2="996" y2="384" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="384" x2="12" y2="402" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="226.5" y="384" width="3" height="18" fill="#e2e8f0" opacity="0.22" />
+  <line x1="244" y1="384" x2="244" y2="402" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="384" x2="260" y2="402" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="384" x2="996" y2="402" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="402" x2="12" y2="420" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <rect x="226.5" y="402" width="3" height="18" fill="#e2e8f0" opacity="0.22" />
+  <line x1="244" y1="402" x2="244" y2="420" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="402" x2="260" y2="420" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="402" x2="996" y2="420" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <path d="M 12 420 Q 12 429 16 429" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <line x1="16" y1="429" x2="24" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="24" y1="429" x2="32" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="32" y1="429" x2="40" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="40" y1="429" x2="48" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="48" y1="429" x2="56" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="56" y1="429" x2="64" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="64" y1="429" x2="72" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="72" y1="429" x2="80" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="80" y1="429" x2="88" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="88" y1="429" x2="96" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="96" y1="429" x2="104" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="104" y1="429" x2="112" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="112" y1="429" x2="120" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="120" y1="429" x2="128" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="128" y1="429" x2="136" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="136" y1="429" x2="144" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="144" y1="429" x2="152" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="152" y1="429" x2="160" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="160" y1="429" x2="168" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="168" y1="429" x2="176" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="176" y1="429" x2="184" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="184" y1="429" x2="192" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="192" y1="429" x2="200" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="200" y1="429" x2="208" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="208" y1="429" x2="216" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="216" y1="429" x2="224" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="224" y1="429" x2="232" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="232" y1="429" x2="240" y2="429" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <path d="M 240 429 Q 244 429 244 420" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <line x1="260" y1="420" x2="260" y2="438" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="420" x2="996" y2="438" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="438" x2="260" y2="456" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="438" x2="996" y2="456" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <path d="M 12 474 Q 12 465 16 465" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <line x1="16" y1="465" x2="24" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="24" y1="465" x2="32" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="32" y1="465" x2="40" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="40" y1="465" x2="48" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="48" y1="465" x2="56" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="56" y1="465" x2="64" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="64" y1="465" x2="72" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="72" y1="465" x2="80" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="80" y1="465" x2="88" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="88" y1="465" x2="96" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="96" y1="465" x2="104" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="104" y1="465" x2="112" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="112" y1="465" x2="120" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="120" y1="465" x2="128" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="128" y1="465" x2="136" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="136" y1="465" x2="144" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="144" y1="465" x2="152" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="152" y1="465" x2="160" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="160" y1="465" x2="168" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="168" y1="465" x2="176" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="176" y1="465" x2="184" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="184" y1="465" x2="192" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="192" y1="465" x2="200" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="200" y1="465" x2="208" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="208" y1="465" x2="216" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="216" y1="465" x2="224" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="224" y1="465" x2="232" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="232" y1="465" x2="240" y2="465" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <path d="M 240 465 Q 244 465 244 474" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <line x1="260" y1="456" x2="260" y2="474" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="456" x2="996" y2="474" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="474" x2="12" y2="492" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="244" y1="474" x2="244" y2="492" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="474" x2="260" y2="492" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="474" x2="996" y2="492" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="492" x2="12" y2="510" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="244" y1="492" x2="244" y2="510" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="492" x2="260" y2="510" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="492" x2="996" y2="510" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="12" y1="510" x2="12" y2="528" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="244" y1="510" x2="244" y2="528" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="260" y1="510" x2="260" y2="528" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="996" y1="510" x2="996" y2="528" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <path d="M 12 528 Q 12 537 16 537" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <line x1="16" y1="537" x2="24" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="24" y1="537" x2="32" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="32" y1="537" x2="40" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="40" y1="537" x2="48" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="48" y1="537" x2="56" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="56" y1="537" x2="64" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="64" y1="537" x2="72" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="72" y1="537" x2="80" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="80" y1="537" x2="88" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="88" y1="537" x2="96" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="96" y1="537" x2="104" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="104" y1="537" x2="112" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="112" y1="537" x2="120" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="120" y1="537" x2="128" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="128" y1="537" x2="136" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="136" y1="537" x2="144" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="144" y1="537" x2="152" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="152" y1="537" x2="160" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="160" y1="537" x2="168" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="168" y1="537" x2="176" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="176" y1="537" x2="184" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="184" y1="537" x2="192" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="192" y1="537" x2="200" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="200" y1="537" x2="208" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="208" y1="537" x2="216" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="216" y1="537" x2="224" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="224" y1="537" x2="232" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="232" y1="537" x2="240" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <path d="M 240 537 Q 244 537 244 528" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <path d="M 260 528 Q 260 537 264 537" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <line x1="264" y1="537" x2="272" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="272" y1="537" x2="280" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="280" y1="537" x2="288" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="288" y1="537" x2="296" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="296" y1="537" x2="304" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="304" y1="537" x2="312" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="312" y1="537" x2="320" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="320" y1="537" x2="328" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="328" y1="537" x2="336" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="336" y1="537" x2="344" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="344" y1="537" x2="352" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="352" y1="537" x2="360" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="360" y1="537" x2="368" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="368" y1="537" x2="376" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="376" y1="537" x2="384" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="384" y1="537" x2="392" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="392" y1="537" x2="400" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="400" y1="537" x2="408" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="408" y1="537" x2="416" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="416" y1="537" x2="424" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="424" y1="537" x2="432" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="432" y1="537" x2="440" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="440" y1="537" x2="448" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="448" y1="537" x2="456" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="456" y1="537" x2="464" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="464" y1="537" x2="472" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="472" y1="537" x2="480" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="480" y1="537" x2="488" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="488" y1="537" x2="496" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="496" y1="537" x2="504" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="504" y1="537" x2="512" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="512" y1="537" x2="520" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="520" y1="537" x2="528" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="528" y1="537" x2="536" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="536" y1="537" x2="544" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="544" y1="537" x2="552" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="552" y1="537" x2="560" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="560" y1="537" x2="568" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="568" y1="537" x2="576" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="576" y1="537" x2="584" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="584" y1="537" x2="592" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="592" y1="537" x2="600" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="600" y1="537" x2="608" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="608" y1="537" x2="616" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="616" y1="537" x2="624" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="624" y1="537" x2="632" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="632" y1="537" x2="640" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="640" y1="537" x2="648" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="648" y1="537" x2="656" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="656" y1="537" x2="664" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="664" y1="537" x2="672" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="672" y1="537" x2="680" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="680" y1="537" x2="688" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="688" y1="537" x2="696" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="696" y1="537" x2="704" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="704" y1="537" x2="712" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="712" y1="537" x2="720" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="720" y1="537" x2="728" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="728" y1="537" x2="736" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="736" y1="537" x2="744" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="744" y1="537" x2="752" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="752" y1="537" x2="760" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="760" y1="537" x2="768" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="768" y1="537" x2="776" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="776" y1="537" x2="784" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="784" y1="537" x2="792" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="792" y1="537" x2="800" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="800" y1="537" x2="808" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="808" y1="537" x2="816" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="816" y1="537" x2="824" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="824" y1="537" x2="832" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="832" y1="537" x2="840" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="840" y1="537" x2="848" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="848" y1="537" x2="856" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="856" y1="537" x2="864" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="864" y1="537" x2="872" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="872" y1="537" x2="880" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="880" y1="537" x2="888" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="888" y1="537" x2="896" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="896" y1="537" x2="904" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="904" y1="537" x2="912" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="912" y1="537" x2="920" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="920" y1="537" x2="928" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="928" y1="537" x2="936" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="936" y1="537" x2="944" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="944" y1="537" x2="952" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="952" y1="537" x2="960" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="960" y1="537" x2="968" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="968" y1="537" x2="976" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="976" y1="537" x2="984" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="984" y1="537" x2="992" y2="537" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <path d="M 992 537 Q 996 537 996 528" fill="none" stroke="#e2e8f0" stroke-width="1.2" />
+  <line x1="108" y1="546" x2="108" y2="564" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="196" y1="546" x2="196" y2="564" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="300" y1="546" x2="300" y2="564" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <line x1="476" y1="546" x2="476" y2="564" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="square" />
+  <text class="t b" x="16" y="19.5" fill="#0b1120">build</text>
+  <text class="t" x="72" y="19.5" fill="#94a3b8">Ranvier.Build</text>
+  <text class="t" x="184" y="19.5" fill="#94a3b8">developme</text>
+  <text class="t" x="256" y="19.5" fill="#94a3b8">…</text>
+  <text class="t" x="368" y="19.5" fill="#e2e8f0">[Theme:</text>
+  <text class="t" x="432" y="19.5" fill="#e2e8f0">Ranvier</text>
+  <text class="t" x="496" y="19.5" fill="#e2e8f0">Dark</text>
+  <text class="t" x="536" y="19.5" fill="#e2e8f0">▾</text>
+  <text class="t" x="544" y="19.5" fill="#e2e8f0">]</text>
+  <text class="t b" x="568" y="19.5" fill="#0b1120">1</text>
+  <text class="t b" x="584" y="19.5" fill="#0b1120">Configure</text>
+  <text class="t" x="680" y="19.5" fill="#94a3b8">2</text>
+  <text class="t" x="696" y="19.5" fill="#94a3b8">Explain</text>
+  <text class="t" x="776" y="19.5" fill="#94a3b8">3</text>
+  <text class="t" x="792" y="19.5" fill="#94a3b8">Output</text>
+  <text class="t" x="864" y="19.5" fill="#94a3b8">4</text>
+  <text class="t" x="880" y="19.5" fill="#94a3b8">Terminal</text>
+  <text class="t" x="968" y="19.5" fill="#ef4444">[</text>
+  <text class="t" x="976" y="19.5" fill="#ef4444">×</text>
+  <text class="t" x="984" y="19.5" fill="#ef4444">]</text>
+  <text class="t b" x="24" y="55.5" fill="#38bdf8">COMMANDS</text>
+  <text class="t b" x="272" y="55.5" fill="#f8fafc">test</text>
+  <text class="t b" x="312" y="55.5" fill="#f8fafc">(tests)</text>
+  <text class="t b" x="384" y="55.5" fill="#f8fafc">[stages]</text>
+  <text class="t" x="24" y="73.5" fill="#38bdf8">/</text>
+  <text class="t" x="272" y="91.5" fill="#94a3b8">Run</text>
+  <text class="t" x="304" y="91.5" fill="#94a3b8">the</text>
+  <text class="t" x="336" y="91.5" fill="#94a3b8">checks;</text>
+  <text class="t" x="400" y="91.5" fill="#94a3b8">--group</text>
+  <text class="t" x="464" y="91.5" fill="#94a3b8">selects</text>
+  <text class="t" x="528" y="91.5" fill="#94a3b8">a</text>
+  <text class="t" x="544" y="91.5" fill="#94a3b8">CI</text>
+  <text class="t" x="568" y="91.5" fill="#94a3b8">shard</text>
+  <text class="t" x="616" y="91.5" fill="#94a3b8">(default:</text>
+  <text class="t" x="696" y="91.5" fill="#94a3b8">all)</text>
+  <text class="t" x="40" y="109.5" fill="#e2e8f0">tools</text>
+  <text class="t" x="24" y="127.5" fill="#e2e8f0">▾</text>
+  <text class="t" x="40" y="127.5" fill="#e2e8f0">dev</text>
+  <text class="t" x="272" y="127.5" fill="#38bdf8">$</text>
+  <text class="t" x="288" y="127.5" fill="#38bdf8">build</text>
+  <text class="t" x="336" y="127.5" fill="#38bdf8">test</text>
+  <text class="t" x="56" y="145.5" fill="#e2e8f0">setup</text>
+  <text class="t" x="56" y="163.5" fill="#e2e8f0">local</text>
+  <text class="t" x="272" y="163.5" fill="#e2e8f0">--group</text>
+  <text class="t" x="336" y="163.5" fill="#e2e8f0">[choice]:</text>
+  <text class="t" x="424" y="163.5" fill="#f8fafc">all</text>
+  <text class="t" x="56" y="181.5" fill="#e2e8f0">packages</text>
+  <text class="t" x="304" y="181.5" fill="#94a3b8">Checks</text>
+  <text class="t" x="360" y="181.5" fill="#94a3b8">to</text>
+  <text class="t" x="384" y="181.5" fill="#94a3b8">run:</text>
+  <text class="t" x="424" y="181.5" fill="#94a3b8">all,</text>
+  <text class="t" x="464" y="181.5" fill="#94a3b8">dotnet,</text>
+  <text class="t" x="528" y="181.5" fill="#94a3b8">or</text>
+  <text class="t" x="552" y="181.5" fill="#94a3b8">aot</text>
+  <text class="t" x="584" y="181.5" fill="#94a3b8">(default:</text>
+  <text class="t" x="664" y="181.5" fill="#94a3b8">all)</text>
+  <text class="t" x="40" y="199.5" fill="#e2e8f0">build</text>
+  <text class="t" x="40" y="217.5" fill="#0f172a">test</text>
+  <text class="t" x="272" y="217.5" fill="#e2e8f0">[</text>
+  <text class="t" x="288" y="217.5" fill="#e2e8f0">]</text>
+  <text class="t" x="304" y="217.5" fill="#e2e8f0">--skip-tests</text>
+  <text class="t" x="408" y="217.5" fill="#e2e8f0">[flag]</text>
+  <text class="t" x="40" y="235.5" fill="#e2e8f0">ci</text>
+  <text class="t" x="304" y="235.5" fill="#94a3b8">Skip</text>
+  <text class="t" x="344" y="235.5" fill="#94a3b8">running</text>
+  <text class="t" x="408" y="235.5" fill="#94a3b8">test</text>
+  <text class="t" x="448" y="235.5" fill="#94a3b8">suites</text>
+  <text class="t" x="40" y="253.5" fill="#e2e8f0">format</text>
+  <text class="t" x="40" y="271.5" fill="#e2e8f0">pack</text>
+  <text class="t" x="272" y="271.5" fill="#e2e8f0">--report</text>
+  <text class="t" x="344" y="271.5" fill="#e2e8f0">[file]:</text>
+  <text class="t" x="40" y="289.5" fill="#e2e8f0">publish</text>
+  <text class="t" x="304" y="289.5" fill="#94a3b8">Write</text>
+  <text class="t" x="352" y="289.5" fill="#94a3b8">structured</text>
+  <text class="t" x="440" y="289.5" fill="#94a3b8">RunReportDoc</text>
+  <text class="t" x="544" y="289.5" fill="#94a3b8">JSON</text>
+  <text class="t" x="584" y="289.5" fill="#94a3b8">to</text>
+  <text class="t" x="608" y="289.5" fill="#94a3b8">the</text>
+  <text class="t" x="640" y="289.5" fill="#94a3b8">specified</text>
+  <text class="t" x="720" y="289.5" fill="#94a3b8">file</text>
+  <text class="t" x="760" y="289.5" fill="#94a3b8">path</text>
+  <text class="t" x="40" y="307.5" fill="#e2e8f0">docs</text>
+  <text class="t" x="40" y="325.5" fill="#e2e8f0">bump</text>
+  <text class="t" x="24" y="343.5" fill="#e2e8f0">▾</text>
+  <text class="t" x="40" y="343.5" fill="#e2e8f0">shipit</text>
+  <text class="t" x="56" y="361.5" fill="#e2e8f0">bump</text>
+  <text class="t" x="56" y="379.5" fill="#e2e8f0">generate</text>
+  <text class="t" x="56" y="397.5" fill="#e2e8f0">github</text>
+  <text class="t" x="56" y="415.5" fill="#e2e8f0">setup</text>
+  <text class="t b" x="24" y="487.5" fill="#38bdf8">RUNS</text>
+  <text class="t b" x="64" y="487.5" fill="#38bdf8">(2)</text>
+  <text class="t" x="176" y="487.5" fill="#94a3b8">[Clear]</text>
+  <text class="t" x="24" y="505.5" fill="#22c55e">✓</text>
+  <text class="t" x="40" y="505.5" fill="#22c55e">[AI]</text>
+  <text class="t" x="80" y="505.5" fill="#22c55e">build</text>
+  <text class="t" x="200" y="505.5" fill="#22c55e">0.0s</text>
+  <text class="t" x="24" y="523.5" fill="#38bdf8">⠋</text>
+  <text class="t" x="40" y="523.5" fill="#38bdf8">build</text>
+  <text class="t" x="88" y="523.5" fill="#38bdf8">test</text>
+  <text class="t" x="200" y="523.5" fill="#38bdf8">0.0s</text>
+  <text class="t b" x="280" y="523.5" fill="#0b1120">[</text>
+  <text class="t b" x="296" y="523.5" fill="#0b1120">▶</text>
+  <text class="t b" x="312" y="523.5" fill="#0b1120">Run</text>
+  <text class="t b" x="344" y="523.5" fill="#0b1120">(Ctrl+R)</text>
+  <text class="t b" x="416" y="523.5" fill="#0b1120">]</text>
+  <text class="t" x="456" y="523.5" fill="#38bdf8">[</text>
+  <text class="t" x="472" y="523.5" fill="#38bdf8">Explain</text>
+  <text class="t" x="536" y="523.5" fill="#38bdf8">Plan</text>
+  <text class="t" x="576" y="523.5" fill="#38bdf8">(Ctrl+E)</text>
+  <text class="t" x="648" y="523.5" fill="#38bdf8">]</text>
+  <text class="t" x="688" y="523.5" fill="#94a3b8">[</text>
+  <text class="t" x="704" y="523.5" fill="#94a3b8">Reset</text>
+  <text class="t" x="752" y="523.5" fill="#94a3b8">Defaults</text>
+  <text class="t" x="824" y="523.5" fill="#94a3b8">(Ctrl+D)</text>
+  <text class="t" x="896" y="523.5" fill="#94a3b8">]</text>
+  <text class="t" x="16" y="559.5" fill="#e2e8f0">⠋</text>
+  <text class="t" x="32" y="559.5" fill="#e2e8f0">BUSY</text>
+  <text class="t" x="72" y="559.5" fill="#e2e8f0">(1)</text>
+  <text class="t" x="120" y="559.5" fill="#e2e8f0">CPU</text>
+  <text class="t" x="152" y="559.5" fill="#e2e8f0">3.9%</text>
+  <text class="t" x="208" y="559.5" fill="#e2e8f0">MEM</text>
+  <text class="t" x="240" y="559.5" fill="#e2e8f0">288</text>
+  <text class="t" x="272" y="559.5" fill="#e2e8f0">MB</text>
+  <text class="t" x="312" y="559.5" fill="#e2e8f0">C:\wk\Ranvier.Build</text>
+  <text class="t" x="488" y="559.5" fill="#e2e8f0">win-x64</text>
+  <text class="t" x="552" y="559.5" fill="#e2e8f0">·</text>
+  <text class="t" x="568" y="559.5" fill="#e2e8f0">0.2.0</text>
+  <text class="t" x="16" y="577.5" fill="#94a3b8">Alt+1..4</text>
+  <text class="t" x="88" y="577.5" fill="#94a3b8">Tabs</text>
+  <text class="t" x="136" y="577.5" fill="#94a3b8">Ctrl+R</text>
+  <text class="t" x="192" y="577.5" fill="#94a3b8">Run</text>
+  <text class="t" x="232" y="577.5" fill="#94a3b8">Ctrl+E</text>
+  <text class="t" x="288" y="577.5" fill="#94a3b8">Explain</text>
+  <text class="t" x="360" y="577.5" fill="#94a3b8">Ctrl+T</text>
+  <text class="t" x="416" y="577.5" fill="#94a3b8">Theme</text>
+  <text class="t" x="472" y="577.5" fill="#94a3b8">Ctrl+Q</text>
+  <text class="t" x="528" y="577.5" fill="#94a3b8">Quit</text>
+  <text class="t" x="576" y="577.5" fill="#94a3b8">(Ctrl+Tab</text>
+  <text class="t" x="656" y="577.5" fill="#94a3b8">leaves</text>
+  <text class="t" x="712" y="577.5" fill="#94a3b8">4</text>
+  <text class="t" x="728" y="577.5" fill="#94a3b8">Terminal;</text>
+  <text class="t" x="808" y="577.5" fill="#94a3b8">Esc</text>
+  <text class="t" x="840" y="577.5" fill="#94a3b8">never</text>
+  <text class="t" x="888" y="577.5" fill="#94a3b8">quits)</text>
+</svg>

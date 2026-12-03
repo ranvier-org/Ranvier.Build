@@ -172,6 +172,10 @@ let private syntaxAndBridgeTests =
 
                   Expect.equal session.SelectedCommandKey.Peek (Some "ok") "Expected 'ok' selected and 'tui' excluded"
                   let initialText = frameText frame
+                  Expect.stringContains initialText "1 Configure" "Expected top bar to render 1 Configure tab"
+                  Expect.stringContains initialText "2 Explain" "Expected top bar to render 2 Explain tab"
+                  Expect.stringContains initialText "3 Output" "Expected top bar to render 3 Output tab"
+                  Expect.stringContains initialText "4 Terminal" "Expected top bar to render 4 Terminal tab"
                   Expect.stringContains initialText "COMMANDS" "Expected COMMANDS sidebar on wide initial render"
                   Expect.stringContains initialText "ok" "Expected 'ok' command in tree"
                   Expect.isFalse (initialText.Contains ("  tui", StringComparison.Ordinal)) "Expected 'tui' omitted from command tree"

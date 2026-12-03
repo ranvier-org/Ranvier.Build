@@ -3,10 +3,15 @@ module Ranvier.Build.AotSmoke.Program
 open System
 open System.Globalization
 open System.IO
+open System.Reflection.Metadata
+open System.Reflection.PortableExecutable
+open System.Text
 open System.Threading
 open Ranvier.Build
 open Ranvier.Build.Recipes
+open Ranvier.Build.Tui
 open Ranvier.Build.Wire
+open Ranvier.Terminal
 
 type LintMode =
     | Strict
@@ -19,6 +24,90 @@ let private check (condition: bool) (message: string) =
     if not condition then
         Console.Error.WriteLine ("AOT check failed: " + message)
         exit 1
+
+let private frameText (frame: Frame) : string =
+    let sb = StringBuilder (frame.Width * frame.Height)
+
+    for y = 0 to frame.Height - 1 do
+        let rowSb = StringBuilder (frame.Width)
+
+        for x = 0 to frame.Width - 1 do
+            let cell = frame.Cells[y * frame.Width + x]
+
+            if cell.Width > 0uy then
+                rowSb.Append (cell.Glyph) |> ignore
+
+        let trimmed = rowSb.ToString().TrimEnd()
+        sb.Append (trimmed) |> ignore
+
+        if y < frame.Height - 1 then
+            sb.Append ('\n') |> ignore
+
+    sb.ToString ()
+
+let private tryFindRepoRoot (startDir: string) : string voption =
+    let rec walk (dir: string) =
+        if String.IsNullOrWhiteSpace dir then
+            ValueNone
+        elif File.Exists (Path.Combine (dir, "Ranvier.Build.slnx")) then
+            ValueSome dir
+        else
+            match Directory.GetParent dir |> Option.ofObj with
+            | Some parent -> walk parent.FullName
+            | None -> ValueNone
+
+    walk startDir
+
+let private verifyManagedAssemblyNoPrintf (assemblyFileName: string) (projectFolderName: string) : unit =
+    let baseDir = AppContext.BaseDirectory
+    let besideCandidate = Path.Combine (baseDir, assemblyFileName)
+
+    let resolvedOpt =
+        if File.Exists besideCandidate then
+            ValueSome besideCandidate
+        else
+            match tryFindRepoRoot baseDir with
+            | ValueNone -> ValueNone
+            | ValueSome repoRoot ->
+                let releaseCandidate = Path.Combine (repoRoot, "src", projectFolderName, "bin", "Release", "net10.0", assemblyFileName)
+
+                let debugCandidate = Path.Combine (repoRoot, "src", projectFolderName, "bin", "Debug", "net10.0", assemblyFileName)
+
+                if File.Exists releaseCandidate then
+                    ValueSome releaseCandidate
+                elif File.Exists debugCandidate then
+                    ValueSome debugCandidate
+                else
+                    ValueNone
+
+    match resolvedOpt with
+    | ValueNone -> ()
+    | ValueSome asmPath ->
+        use fs = File.OpenRead (asmPath)
+        use pe = new PEReader (fs)
+        let mr = pe.GetMetadataReader ()
+        let hits = ResizeArray<string>()
+
+        for handle in mr.TypeReferences do
+            let tr = mr.GetTypeReference (handle)
+            let name = mr.GetString (tr.Name)
+
+            if name.Contains ("Printf", StringComparison.OrdinalIgnoreCase) then
+                hits.Add ("TypeRef:" + name)
+
+        for handle in mr.MemberReferences do
+            let mem = mr.GetMemberReference (handle)
+            let name = mr.GetString (mem.Name)
+
+            if name.Contains ("Printf", StringComparison.OrdinalIgnoreCase) then
+                hits.Add ("MemberRef:" + name)
+
+        check
+            (hits.Count = 0)
+            ("Expected zero Printf* metadata references in "
+             + assemblyFileName
+             + ", found: "
+             + String.Join (",", hits))
 
 let private runSelfProbe (argv: string[]) : int =
     if argv.Length < 3 then
@@ -326,6 +415,142 @@ let main argv =
                     (warmDoc.Stages.Length = 1
                      && warmDoc.Stages[0].Outcome = Cached DiskCache)
                     "Warm compile stage Outcome = Cached DiskCache"
+
+            // 4. Ranvier.Build.Tui headless session rendering (inherited + ranvierDark, wide + compact)
+            //    and live Unix domain socket execution bridge under NativeAOT
+            let sockPath =
+                Path.Combine (
+                    Path.GetTempPath (),
+                    "rb-aot-"
+                    + Guid.NewGuid().ToString("N").Substring(0, 12)
+                    + ".sock"
+                )
+
+            try
+                let tuiApp =
+                    cli {
+                        cliName "aot-tui"
+                        workdir scratchDir
+
+                        tuiWith (fun o -> { o with SocketPathOverride = Some sockPath; BridgePolicy = TuiBridgePolicy.AllExternal })
+
+                        command "ping" {
+                            description "Bridged NativeAOT stage command"
+
+                            stage "echo" {
+                                proc {
+                                    let! ctx = Proc.context
+                                    ctx.WriteLine ("bridged-under-aot")
+                                }
+                            }
+                        }
+                    }
+
+                let tuiSchema = tuiApp.BuildSchema ()
+                let hasTuiSubcommand =
+                    tuiSchema.Command.Subcommands
+                    |> List.exists (fun sub -> sub.Name = "tui" && sub.Kind = CommandKind.Action)
+
+                check hasTuiSubcommand "tuiWith mounted 'tui' Action subcommand in schema"
+
+                do
+                    let headlessOpts =
+                        { TuiOptions.Default with
+                            SocketPathOverride = Some sockPath
+                            BridgePolicy = TuiBridgePolicy.AllExternal
+                            DefaultTheme = TuiTheme.inherited }
+
+                    use tuiSession = TuiSession.CreateHeadless (tuiApp, options = headlessOpts, initialWidth = 124, initialHeight = 35)
+
+                    check (tuiSession.ActiveTheme.Peek.Id = TuiTheme.inherited.Id) "Headless TuiSession started on TuiTheme.inherited"
+
+                    let wideFrame = Frame.create 124 35
+                    let compactFrame = Frame.create 82 24
+
+                    tuiSession.RenderFrame (wideFrame) |> ignore
+                    let inheritedWideText = frameText wideFrame
+                    check (inheritedWideText.Contains ("COMMANDS", StringComparison.Ordinal)) "Inherited 124x35 frame rendered COMMANDS"
+                    check (inheritedWideText.Contains ("ping", StringComparison.Ordinal)) "Inherited 124x35 frame rendered 'ping' command"
+                    check
+                        (not (inheritedWideText.Contains ("  tui", StringComparison.Ordinal)))
+                        "Inherited 124x35 frame excluded 'tui' self-subcommand from tree"
+
+                    tuiSession.RenderFrame (compactFrame) |> ignore
+                    let inheritedCompactText = frameText compactFrame
+                    check (inheritedCompactText.Contains ("ping", StringComparison.Ordinal)) "Inherited 82x24 compact frame rendered 'ping'"
+
+                    // Switch live theme to TuiTheme.ranvierDark via keyboard (Ctrl+T -> Down -> Enter)
+                    let pressCtrlT =
+                        InputEvent.Key { Key = Key.Character; Scalar = int 't'; Modifiers = Modifiers.Control; Released = false; Paste = false }
+
+                    let pressDown = InputEvent.Key { Key = Key.Down; Scalar = 0; Modifiers = Modifiers.None; Released = false; Paste = false }
+
+                    let pressEnter =
+                        InputEvent.Key { Key = Key.Enter; Scalar = 13; Modifiers = Modifiers.None; Released = false; Paste = false }
+
+                    tuiSession.Dispatch (pressCtrlT) |> ignore
+                    tuiSession.Dispatch (pressDown) |> ignore
+                    tuiSession.Dispatch (pressEnter) |> ignore
+
+                    check
+                        (tuiSession.ActiveTheme.Peek.Id = TuiTheme.ranvierDark.Id)
+                        ("Theme switcher selected ranvier-dark (got "
+                         + tuiSession.ActiveTheme.Peek.Id
+                         + ")")
+
+                    tuiSession.RenderFrame (wideFrame) |> ignore
+                    let darkWideText = frameText wideFrame
+                    check (darkWideText.Contains ("COMMANDS", StringComparison.Ordinal)) "RanvierDark 124x35 frame rendered COMMANDS"
+
+                    tuiSession.RenderFrame (compactFrame) |> ignore
+                    let darkCompactText = frameText compactFrame
+                    check (darkCompactText.Contains ("ping", StringComparison.Ordinal)) "RanvierDark 82x24 compact frame rendered 'ping'"
+
+                    // Forward an external CLI invocation through the live Unix domain socket bridge
+                    use bridgeOut = new StringWriter ()
+                    use bridgeErr = new StringWriter ()
+                    let bridgeRes = tuiApp.Invoke ([ "ping" ], output = bridgeOut, error = bridgeErr, envReader = envNoAi)
+
+                    check
+                        (bridgeRes.ExitCode = 0)
+                        ("Bridged socket invocation exit code 0 (got "
+                         + intStr bridgeRes.ExitCode
+                         + "; stderr: "
+                         + bridgeErr.ToString ()
+                         + ")")
+
+                    check
+                        (bridgeOut.ToString().Contains("bridged-under-aot", StringComparison.Ordinal))
+                        "Bridged socket invocation streamed stage output back to caller"
+
+                    check
+                        (tuiSession.TotalRunCount = 1)
+                        ("Expected TotalRunCount = 1 after bridged run (got "
+                         + intStr tuiSession.TotalRunCount
+                         + ")")
+
+                    let pressAlt3 =
+                        InputEvent.Key { Key = Key.Character; Scalar = int '3'; Modifiers = Modifiers.Alt; Released = false; Paste = false }
+
+                    tuiSession.Dispatch (pressAlt3) |> ignore
+                    tuiSession.RenderFrame (wideFrame) |> ignore
+                    let afterBridgeText = frameText wideFrame
+                    check (afterBridgeText.Contains ("RUNS (1)", StringComparison.Ordinal)) "Wide frame rendered RUNS (1) after bridged execution"
+                    check (afterBridgeText.Contains ("[EXT]", StringComparison.Ordinal)) "Wide frame rendered [EXT] origin badge"
+                    check (afterBridgeText.Contains ("bridged-under-aot", StringComparison.Ordinal)) "Output tab rendered bridged stage log"
+
+                check (not (File.Exists sockPath)) "TuiSession.Dispose unlinked Unix domain socket file"
+            finally
+                if File.Exists sockPath then
+                    try
+                        File.Delete sockPath
+                    with _ ->
+                        ()
+
+            // 5. Verify zero Printf* metadata references when managed assemblies are present
+            verifyManagedAssemblyNoPrintf "Ranvier.Build.dll" "Ranvier.Build"
+            verifyManagedAssemblyNoPrintf "Ranvier.Build.Recipes.dll" "Ranvier.Build.Recipes"
+            verifyManagedAssemblyNoPrintf "Ranvier.Build.Tui.dll" "Ranvier.Build.Tui"
 
             Console.WriteLine ("Ranvier.Build NativeAOT smoke checks passed.")
             0

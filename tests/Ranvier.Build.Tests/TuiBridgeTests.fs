@@ -12,6 +12,7 @@ open System.Threading
 open System.Threading.Tasks
 open Expecto
 open Ranvier.Build
+open Ranvier.Build.Recipes
 open Ranvier.Build.Tui
 open Ranvier.Build.Wire
 
@@ -928,30 +929,35 @@ let private telemetryFallbackAndContentionTests =
                   Expect.equal handler2.BridgedCalls.Length 0 "Expected server2 to handle 0 requests")
           }
 
-          test "Ranvier.Build.Tui.dll carries zero Printf* metadata references for clean NativeAOT trimming" {
-              let asmPath = typeof<TuiTheme>.Assembly.Location
-              Expect.isTrue (File.Exists asmPath) $"Expected Ranvier.Build.Tui.dll on disk at {asmPath}"
+          test "Ranvier.Build, Ranvier.Build.Recipes, and Ranvier.Build.Tui carry zero Printf* metadata references for clean NativeAOT trimming" {
+              let assemblies =
+                  [ "Ranvier.Build.dll", typeof<CliApp>.Assembly.Location
+                    "Ranvier.Build.Recipes.dll", typeof<Dotnet.FantomasConfig>.Assembly.Location
+                    "Ranvier.Build.Tui.dll", typeof<TuiTheme>.Assembly.Location ]
 
-              use fs = File.OpenRead (asmPath)
-              use pe = new PEReader (fs)
-              let mr = pe.GetMetadataReader ()
-              let hits = ResizeArray<string>()
+              for label, asmPath in assemblies do
+                  Expect.isTrue (File.Exists asmPath) $"Expected {label} on disk at {asmPath}"
 
-              for handle in mr.TypeReferences do
-                  let tr = mr.GetTypeReference (handle)
-                  let name = mr.GetString (tr.Name)
+                  use fs = File.OpenRead (asmPath)
+                  use pe = new PEReader (fs)
+                  let mr = pe.GetMetadataReader ()
+                  let hits = ResizeArray<string>()
 
-                  if name.Contains ("Printf", StringComparison.OrdinalIgnoreCase) then
-                      hits.Add ("TypeRef:" + name)
+                  for handle in mr.TypeReferences do
+                      let tr = mr.GetTypeReference (handle)
+                      let name = mr.GetString (tr.Name)
 
-              for handle in mr.MemberReferences do
-                  let mem = mr.GetMemberReference (handle)
-                  let name = mr.GetString (mem.Name)
+                      if name.Contains ("Printf", StringComparison.OrdinalIgnoreCase) then
+                          hits.Add ("TypeRef:" + name)
 
-                  if name.Contains ("Printf", StringComparison.OrdinalIgnoreCase) then
-                      hits.Add ("MemberRef:" + name)
+                  for handle in mr.MemberReferences do
+                      let mem = mr.GetMemberReference (handle)
+                      let name = mr.GetString (mem.Name)
 
-              Expect.isEmpty (List.ofSeq hits) $"Expected zero Printf* metadata references in Ranvier.Build.Tui.dll, found: {String.Join (',', hits)}"
+                      if name.Contains ("Printf", StringComparison.OrdinalIgnoreCase) then
+                          hits.Add ("MemberRef:" + name)
+
+                  Expect.isEmpty (List.ofSeq hits) $"Expected zero Printf* metadata references in {label}, found: {String.Join (',', hits)}"
           } ]
 
 let tests =
