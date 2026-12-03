@@ -88,26 +88,15 @@ module Stages =
                       ExecutableName = "Ranvier.Build.AotSmoke"
                       Rid = RuntimeInformation.RuntimeIdentifier }
 
-                stage "publish and verify NativeAOT Build driver" {
-                    let rid = RuntimeInformation.RuntimeIdentifier
-                    let hostPath =
-                        Environment.GetEnvironmentVariable "PATH"
-                        |> Option.ofObj
-                        |> Option.defaultValue ""
-
-                    env "PATH" (Dotnet.sanitizedAotPath hostPath)
-                    cmd
-                        $"dotnet publish Build/Build.fsproj -c Release -r {rid} -p:PublishAot=true -p:TrimmerSingleWarn=false -p:TreatWarningsAsErrors=true -o artifacts/aot-driver"
-
+                stage "verify the cached NativeAOT Build driver" {
                     proc {
-                        let! ctx = Proc.context
-                        let exeName =
+                        let schemaCmd =
                             if OperatingSystem.IsWindows () then
-                                "Build.exe"
+                                Cmd.exec "cmd.exe" [ "/d"; "/c"; "build.cmd"; "--schema" ]
                             else
-                                "Build"
-                        let driverExe = Path.Combine (ctx.WorkDir, "artifacts", "aot-driver", exeName)
-                        let! schemaOut = Proc.text (Cmd.exec driverExe [ "--schema" ])
+                                Cmd.exec "./build.sh" [ "--schema" ]
+
+                        let! schemaOut = Proc.text schemaCmd
 
                         match Ranvier.Build.Wire.SchemaDoc.codec.Decode schemaOut with
                         | Ok doc when
@@ -369,6 +358,11 @@ let main argv =
             Stages.build
             Stages.checks (Input.ret All)
             Stages.pack
+            Stages.publish
+        }
+
+        command "push-packages" {
+            description "Push the validated CI package artifacts already present in bin"
             Stages.publish
         }
 

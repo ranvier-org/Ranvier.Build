@@ -26,8 +26,8 @@ required flag, default preview with secrets masked as `"***"`, fallback `envVar`
 and `isSensitive`), positional arguments, and recursive subcommands:
 
 ```bash
-dotnet run --project Build/Build.fsproj -- --schema
-dotnet run --project Build/Build.fsproj -- test --schema
+./build.sh --schema
+./build.sh test --schema
 ```
 
 Because `--schema` sets `ClearsParseErrors = true` with zero token arity, `my-cli deploy --schema`
@@ -52,10 +52,10 @@ Passing `--explain` walks the target command without side effects:
 
 ```bash
 # Human-readable plan
-dotnet run --project Build/Build.fsproj -- ci --explain --json false
+./build.sh ci --explain --json false
 
 # Structured ExplainDoc JSON
-dotnet run --project Build/Build.fsproj -- ci --explain --json
+./build.sh ci --explain --json
 ```
 
 ## Adaptive renderers and AI environment detection

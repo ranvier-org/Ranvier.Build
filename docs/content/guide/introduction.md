@@ -49,13 +49,13 @@ let main argv =
     }
 ```
 
-Run any command or launch the interactive terminal UI through `dotnet run`:
+In the Ranvier.Build repository, the native launcher runs these commands:
 
 ```bash
-dotnet run --project Build/Build.fsproj -- tui
-dotnet run --project Build/Build.fsproj -- build -c Release
-dotnet run --project Build/Build.fsproj -- build --explain
-dotnet run --project Build/Build.fsproj -- --schema
+./build.sh tui
+./build.sh build -c Release
+./build.sh build --explain
+./build.sh --schema
 ```
 
 ## Standalone `.fsx` build scripts

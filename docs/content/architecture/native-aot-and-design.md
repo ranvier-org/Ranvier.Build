@@ -15,9 +15,9 @@ with `<RanvierAotClean>true</RanvierAotClean>`, which enables two strict compile
    record/union `ToString()` generation, and `sprintf` / non-`string` `$"{x}"` format specifiers
    backed by `FSharp.Core.PrintfImpl`.
 
-2. **`<IsAotCompatible>true</IsAotCompatible>` + zero-`<NoWarn>` NativeAOT gates**: Every CI run
-   publishes both `tests/Ranvier.Build.AotSmoke` and `Build/Build.fsproj` (with `tui` mounted) under
-   NativeAOT (`ilc`) with `<TrimmerSingleWarn>false</TrimmerSingleWarn>`,
+2. **Strict NativeAOT gates.** CI publishes and runs `tests/Ranvier.Build.AotSmoke` and verifies
+   the cached Build runner's schema includes `tui`. Both executables publish under NativeAOT
+   (`ilc`) with `<TrimmerSingleWarn>false</TrimmerSingleWarn>`,
    `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, and zero `<NoWarn>` suppressions across
    the entire dependency closure (including `FSharp.Core` and `Ranvier.Terminal` `0.1.4+`).
 

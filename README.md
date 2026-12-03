@@ -181,7 +181,7 @@ cancels active runs and child PTY shells within a `2,000` ms grace budget (from 
 
 - [**Documentation Site (`docs/`)**](https://ranvier-org.github.io/Ranvier.Build/) — Full Nacara
   guide, literate `.fsx` walkthrough, cohort recipes, lifecycle architecture, and generated F# API
-  reference (`dotnet run --project Build/Build.fsproj -- docs`).
+  reference (`./build.sh docs`).
 
 - [**Core Library Guide (`src/Ranvier.Build/README.md`)**](src/Ranvier.Build/README.md) — Detailed
   reference for `Opt` / `Arg`, `cmd` typed holes, `Proc<'T>`, `produce` / `produceFirewall`,
@@ -199,28 +199,34 @@ cancels active runs and child PTY shells within a `2,000` ms grace budget (from 
 This repository dogfoods `Ranvier.Build`, `Ranvier.Build.Recipes`, and `Ranvier.Build.Tui` in
 [`Program.fs`](Build/Program.fs):
 
+On POSIX use `./build.sh`. On Windows use `.\build.cmd` in cmd or PowerShell.
+The launcher needs Python 3 and, on the first run, the .NET SDK and native C++ toolchain.
+It publishes to `.artifacts/build` and reuses the executable while the Build inputs match.
+Use the launcher for cached runs too. It supplies a process argument name distinct from
+the `build` subcommand, as required by System.CommandLine.
+
 ```bash
-dotnet run --project Build/Build.fsproj -- dev setup
-dotnet run --project Build/Build.fsproj -- tui
-dotnet run --project Build/Build.fsproj -- ci
+./build.sh dev setup
+./build.sh tui
+./build.sh ci
 ```
 
 ### Common Commands
 
-- `dotnet run --project Build/Build.fsproj -- tui` launches the interactive four-tab terminal UI and
+- `./build.sh tui` launches the interactive four-tab terminal UI and
   warm AI execution socket bridge over the repository's own CLI.
 
-- `dotnet run --project Build/Build.fsproj -- dev local` configures `Local.Build.props` against
+- `./build.sh dev local` configures `Local.Build.props` against
   sibling `Ranvier`, `Ranvier.Dag`, `Ranvier.Persistence`, and `Ranvier.Terminal` checkouts;
   `dev packages` restores pinned NuGet package references.
 
-- `dotnet run --project Build/Build.fsproj -- test --group dotnet` runs the Expecto + FsCheck suite
+- `./build.sh test --group dotnet` runs the Expecto + FsCheck suite
   on both untraced and `-p:RanvierTrace=true` builds.
 
-- `dotnet run --project Build/Build.fsproj -- test --group aot` publishes and runs
+- `./build.sh test --group aot` publishes and runs
   `tests/Ranvier.Build.AotSmoke` under NativeAOT with `TreatWarningsAsErrors=true`.
 
-- `dotnet run --project Build/Build.fsproj -- format` formats F# sources with Fantomas
+- `./build.sh format` formats F# sources with Fantomas
   (`--dry-format` checks without rewriting).
 
 - Conventional Commit pull-request titles follow `type(scope): summary` with `[a-z0-9._/-]` scope

@@ -29,6 +29,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      - uses: ./.github/actions/cache-build
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -38,7 +39,7 @@ jobs:
           key: nuget-${{ runner.os }}-${{ matrix.group }}-${{ hashFiles('**/*.fsproj', '**/*.csproj', '**/Directory.Build.*', 'global.json', '.config/dotnet-tools.json') }}
           restore-keys: nuget-${{ runner.os }}-${{ matrix.group }}-
       - name: Run the same checks as local development
-        run: dotnet run --project Build/Build.fsproj -- test --group ${{ matrix.group }}
+        run: ./build.sh test --group ${{ matrix.group }}
 
   packages:
     name: Packages
@@ -51,11 +52,12 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      - uses: ./.github/actions/cache-build
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Pack untraced and traced packages and check them
-        run: dotnet run --project Build/Build.fsproj -- pack
+        run: ./build.sh pack
       - uses: actions/upload-artifact@v7
         with:
           name: nuget-packages
@@ -72,8 +74,9 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-      - run: dotnet run --project Build/Build.fsproj -- tools
-      - run: dotnet run --project Build/Build.fsproj -- format --dry-format --quick
+      - uses: ./.github/actions/cache-build
+      - run: ./build.sh tools
+      - run: ./build.sh format --dry-format --quick
 
   result:
     name: CI result

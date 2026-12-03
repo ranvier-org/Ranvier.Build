@@ -28,7 +28,7 @@ toc: false
 <span class="rb-terminal-frame__dot rb-terminal-frame__dot--amber"></span>
 <span class="rb-terminal-frame__dot rb-terminal-frame__dot--green"></span>
 </span>
-<span>dotnet run --project Build/Build.fsproj -- tui</span>
+<span>./build.sh tui</span>
 <span>Ranvier Dark</span>
 </div>
 <img src="/Ranvier.Build/previews/tui-overview.svg" width="1008" height="588" alt="Cell-accurate capture of Ranvier.Build.Tui displaying the build command tree, test configuration controls, an active test run, and a settled AI-bridged build run" />
