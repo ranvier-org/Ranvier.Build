@@ -39,6 +39,8 @@
     <None Include="../../LICENSE" Condition="Exists('../../LICENSE')" Pack="true" PackagePath="licenses/Ranvier.Build/" />
     <None Include="README.md" Condition="Exists('README.md')" Pack="true" PackagePath="/" />
     <None Include="../../brand/icon/ranvier-icon.png" Condition="Exists('../../brand/icon/ranvier-icon.png')" Pack="true" PackagePath="/" Visible="false" />
+    <None Include="build/Ranvier.Build.targets" Pack="true" PackagePath="build/$(PackageId).targets" />
+    <None Include="buildTransitive/Ranvier.Build.targets" Pack="true" PackagePath="buildTransitive/$(PackageId).targets" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Update="FSharp.Core" Version="9.0.100" />

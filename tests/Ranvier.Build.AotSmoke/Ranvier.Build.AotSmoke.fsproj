@@ -34,21 +34,4 @@
     <TrimmerRootAssembly Include="Ranvier.Build.Recipes" />
     <TrimmerRootAssembly Include="Ranvier.Build.Tui" />
   </ItemGroup>
-
-  <!--
-  Every assembly in the closure keeps TrimmerSingleWarn=false so any IL2xxx/IL3xxx warning in
-  Ranvier.Build, Ranvier.Build.Recipes, Ranvier.Build.AotSmoke, System.CommandLine, or Ranvier.*
-  is reported individually and fails TreatWarningsAsErrors=true. Only FSharp.Core (whose internal
-  PrintfImpl is referenced by upstream published Ranvier.Terminal 0.1.3's sprintf "%d") is
-  collapsed to single-warn (IL2104/IL3053).
-  -->
-  <PropertyGroup>
-    <NoWarn>$(NoWarn);IL2104;IL3053</NoWarn>
-  </PropertyGroup>
-
-  <Target Name="CollapseFSharpCorePrintfSingleWarn" BeforeTargets="WriteIlcRspFileForCompilation">
-    <ItemGroup>
-      <ManagedAssemblyToLink Condition="'%(Filename)' == 'FSharp.Core'" TrimmerSingleWarn="true" />
-    </ItemGroup>
-  </Target>
 </Project>

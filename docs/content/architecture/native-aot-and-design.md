@@ -6,18 +6,26 @@ order: 2
 
 # Reflection-free and NativeAOT architecture
 
-Both `Ranvier.Build` and `Ranvier.Build.Recipes` compile with
-`<RanvierAotClean>true</RanvierAotClean>`, which enables two strict compiler gates in
+All three packages — `Ranvier.Build`, `Ranvier.Build.Recipes`, and `Ranvier.Build.Tui` — compile
+with `<RanvierAotClean>true</RanvierAotClean>`, which enables two strict compiler gates in
 `Directory.Build.targets`:
 
 1. **`fsc --reflectionfree`**: The F# compiler rejects reflection-emitting constructs at compile
-   time, including `typeof<'T>`, `typedefof<_>`, F# quotation reflection, and `sprintf` /
-   non-`string` `$"{x}"` format specifiers backed by `FSharp.Core.PrintfImpl`.
-2. **`<IsAotCompatible>true</IsAotCompatible>` + `Ranvier.Build.AotSmoke`**: Every CI run publishes
-   `tests/Ranvier.Build.AotSmoke` under NativeAOT (`ilc`) with
-   `<TrimmerSingleWarn>false</TrimmerSingleWarn>`,
-   `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, and `<TrimmerRootAssembly>` rooting both
-   `Ranvier.Build` and `Ranvier.Build.Recipes`.
+   time, including `typeof<'T>`, `typedefof<_>`, F# quotation reflection, synthetic `%+A`
+   record/union `ToString()` generation, and `sprintf` / non-`string` `$"{x}"` format specifiers
+   backed by `FSharp.Core.PrintfImpl`.
+
+2. **`<IsAotCompatible>true</IsAotCompatible>` + zero-`<NoWarn>` NativeAOT gates**: Every CI run
+   publishes both `tests/Ranvier.Build.AotSmoke` and `Build/Build.fsproj` (with `tui` mounted) under
+   NativeAOT (`ilc`) with `<TrimmerSingleWarn>false</TrimmerSingleWarn>`,
+   `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, and zero `<NoWarn>` suppressions across
+   the entire dependency closure (including `FSharp.Core` and `Ranvier.Terminal` `0.1.4+`).
+
+3. **Automatic consumer `--reflectionfree` on `PublishAot=true`**: `Ranvier.Build` ships
+   `build/Ranvier.Build.targets` and `buildTransitive/Ranvier.Build.targets` (and their `.Traced`
+   counterparts), which default `--reflectionfree` and `Tailcalls=false` whenever a referencing F#
+   project sets `PublishAot=true` (opt out via
+   `<RanvierBuildReflectionFree>false</RanvierBuildReflectionFree>`).
 
 ## Monomorphic `System.CommandLine` bindings
 
