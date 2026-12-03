@@ -619,6 +619,12 @@ let private disconnectCancellationTests =
 
                       Expect.isTrue (enteredSlow.Wait (TimeSpan.FromSeconds 5.0)) "Expected server to enter slow BeginBridgedExecution"
 
+                      // Send non-EOF, non-cancel lines first to verify disconnectMonitorTask keeps looping across benign lines
+                      rawSocket.Send (utf8NoBom.GetBytes ("\nnoop\n"))
+                      |> ignore
+                      Thread.Sleep (40)
+                      Expect.isFalse cancelledSlow.IsSet "Non-cancel lines must not cancel BeginBridgedExecution prematurely"
+
                       let sw = Stopwatch.StartNew ()
                       rawSocket.Close ()
                       rawSocket.Dispose ()
@@ -734,6 +740,142 @@ let private telemetryFallbackAndContentionTests =
                   Expect.equal doneRunId telRun.RunId "Expected matching runId on completion"
                   Expect.equal doneCode 0 "Expected exitCode 0 on OnTelemetryRunCompleted"
                   Expect.equal doneOutcome StageOutcome.Succeeded "Expected StageOutcome.Succeeded on OnTelemetryRunCompleted")
+          }
+
+          test
+              "TelemetryOnly masks Opt.sensitive, Arg.sensitive, env-default secrets, and Cmd.secret across CommandSummary, stage events, outputs, and Completed outcome" {
+              withSocketPath (fun sockPath ->
+                  let handler =
+                      RecordingBridgeHandler (
+                          "fp-server-v1",
+                          fun _ _ _ _ _ _ _ -> failwith "BeginBridgedExecution must NOT run when EntryFingerprint differs"
+                      )
+
+                  use server = new TuiBridgeServer (sockPath, handler)
+                  Expect.isTrue server.IsListening "Expected server listening"
+
+                  let cliSecret = "CLI_SECRET_VALUE_901"
+                  let posSecret = "POS_SECRET_VALUE_902"
+                  let envSecret = "ENV_SECRET_VALUE_903"
+                  let cmdSecret = "CMD_SECRET_VALUE_904"
+
+                  let apiKeyOpt = Opt.string "--api-key" |> Opt.sensitive
+
+                  let envKeyOpt =
+                      Opt.stringOption "--env-token"
+                      |> Opt.defFromEnv "TELEMETRY_SECRET_ENV"
+                      |> Opt.sensitive
+
+                  let posSecretArg = Arg.string "target-token" |> Arg.sensitive
+
+                  let secretStampProd =
+                      produce "secret-stamp" {
+                          return!
+                              probeCmd "echo-args" [ "ok" ]
+                              |> Cmd.secretArg cmdSecret
+                              |> Proc.text
+                      }
+
+                  let secretApp =
+                      cli {
+                          cliName "secret-telemetry-cli"
+                          extension (makeBridgeExtension TuiBridgePolicy.AiOnly sockPath "fp-client-v2")
+
+                          command "deploy" {
+                              stage "active-stage" {
+                                  let! _ = secretStampProd
+                                  and! apiKey = apiKeyOpt
+                                  and! envTok = envKeyOpt
+                                  and! posTok = posSecretArg
+
+                                  proc {
+                                      let! ctx = Proc.context
+                                      let envStr = defaultArg envTok ""
+                                      ctx.WriteLine ($"deploying key={apiKey} pos={posTok} env={envStr} cmd={cmdSecret}")
+                                  }
+
+                                  probeCmd "streams" [ $"out-{apiKey}-{cmdSecret}"; $"err-{posTok}-{envSecret}"; "0" ]
+                                  |> Cmd.secretArg cmdSecret
+
+                                  stage "skipped-child" {
+                                      Stage.when' (false, $"child-skip {apiKey} {posTok} {envSecret} {cmdSecret}")
+                                      cmd $"dotnet --version"
+                                  }
+                              }
+                          }
+
+                          command "skip-all" {
+                              stage "top-skipped" {
+                                  let! _ = secretStampProd
+                                  and! apiKey = apiKeyOpt
+                                  and! envTok = envKeyOpt
+                                  and! posTok = posSecretArg
+
+                                  let envStr = defaultArg envTok ""
+                                  Stage.when' (false, $"top-skip {apiKey} {posTok} {envStr} {cmdSecret}")
+                                  cmd $"dotnet --version"
+                              }
+                          }
+                      }
+
+                  let runEnv = mapEnv [ "AI_AGENT", "1"; "TELEMETRY_SECRET_ENV", envSecret ]
+
+                  use out1 = new StringWriter (NewLine = "\n")
+                  use err1 = new StringWriter (NewLine = "\n")
+
+                  let res1 =
+                      secretApp.Invoke ([ "deploy"; "--api-key"; cliSecret; posSecret ], output = out1, error = err1, envReader = runEnv)
+
+                  Expect.equal res1.ExitCode 0 $"Expected deploy exit 0, stderr: {err1}"
+
+                  use out2 = new StringWriter (NewLine = "\n")
+                  use err2 = new StringWriter (NewLine = "\n")
+
+                  let res2 =
+                      secretApp.Invoke ([ "skip-all"; $"--api-key={cliSecret}"; posSecret ], output = out2, error = err2, envReader = runEnv)
+
+                  Expect.equal res2.ExitCode 0 $"Expected skip-all exit 0, stderr: {err2}"
+
+                  Expect.equal handler.TelemetryRuns.Length 2 "Expected 2 telemetry runs recorded"
+                  Expect.equal handler.TelemetryRunsCompleted.Length 2 "Expected 2 telemetry run completions recorded"
+
+                  // Verify top-level skipped run completion carries masked StageOutcome.Skipped reason
+                  let _, skipCode, skipOutcome, _ = handler.TelemetryRunsCompleted[1]
+                  Expect.equal skipCode 0 "Expected skip-all exitCode = 0"
+                  Expect.equal
+                      skipOutcome
+                      (StageOutcome.Skipped (ValueSome "top-skip *** *** *** ***"))
+                      "Expected masked skip reason on OnTelemetryRunCompleted"
+
+                  // Assert zero secret substrings across ALL telemetry records received by server handler
+                  let allSecrets = [ cliSecret; posSecret; envSecret; cmdSecret ]
+
+                  let assertNoSecretLeak (label: string) (text: string) =
+                      for sec in allSecrets do
+                          Expect.isFalse (text.Contains (sec, StringComparison.Ordinal)) $"Leaked secret '{sec}' in {label}: {text}"
+
+                  for r in handler.TelemetryRuns do
+                      assertNoSecretLeak "TelemetryRuns.CommandSummary" r.CommandSummary
+                      Expect.stringContains r.CommandSummary "***" "Expected masked placeholder in CommandSummary"
+
+                  for _, path in handler.TelemetryStagesStarted do
+                      for seg in path do
+                          assertNoSecretLeak "TelemetryStagesStarted" seg
+
+                  for _, _, txt in handler.TelemetryOutputs do
+                      assertNoSecretLeak "TelemetryOutputs" txt
+
+                  for _, stgName, stgOut, _ in handler.TelemetryStagesCompleted do
+                      assertNoSecretLeak "TelemetryStagesCompleted.stageName" stgName
+
+                      match stgOut with
+                      | StageOutcome.Skipped (ValueSome r) -> assertNoSecretLeak "TelemetryStagesCompleted.outcome" r
+                      | _ -> ()
+
+                  for _, _, runOut, _ in handler.TelemetryRunsCompleted do
+                      match runOut with
+                      | StageOutcome.Skipped (ValueSome r) -> assertNoSecretLeak "TelemetryRunsCompleted.outcome" r
+                      | _ -> ())
           }
 
           test

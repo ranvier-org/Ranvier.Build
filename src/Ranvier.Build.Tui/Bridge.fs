@@ -13,6 +13,7 @@ open System.Text
 open System.Threading
 open System.Threading.Tasks
 open Ranvier.Build
+open Ranvier.Build.Wire
 open Ranvier.Wire
 open Ranvier.Wire.Thoth.Json.Core
 
@@ -108,8 +109,129 @@ module internal BridgeHelpers =
         && not (key.Contains '=')
         && not (key.Contains '\000')
 
-    let collectClientEnvironment (request: CliInvocationRequest) : (string * string)[] =
+    let isTransientOrProtectedSocketError (code: SocketError) : bool =
+        match code with
+        | SocketError.AccessDenied
+        | SocketError.TryAgain
+        | SocketError.WouldBlock
+        | SocketError.InProgress
+        | SocketError.AlreadyInProgress
+        | SocketError.Interrupted
+        | SocketError.TimedOut -> true
+        | _ -> false
+
+    let private collectMaskedSensitiveOptionPaths (cmd: CommandSchema) : HashSet<string> =
+        let paths = HashSet<string>(StringComparer.Ordinal)
+
+        let rec walk (prefix: string) (node: CommandSchema) =
+            for opt in node.Options do
+                if opt.Sensitive && opt.DefaultValue = Some "***" then
+                    paths.Add (prefix + "/" + opt.Name) |> ignore
+
+            for sub in node.Subcommands do
+                walk (prefix + "/" + sub.Name) sub
+
+        walk "" cmd
+        paths
+
+    let private registerParsedSensitiveTokens
+        (rootCmd: System.CommandLine.RootCommand)
+        (rootSchema: CommandSchema)
+        (args: string[])
+        (redactor: Redactor)
+        (sensitiveAllFlags: HashSet<string>)
+        (sensitiveValueFlags: HashSet<string>)
+        : unit =
+        let pr = rootCmd.Parse (args)
+
+        let registerOptionSchema (sclCmd: System.CommandLine.Command) (optSchema: OptionSchema) =
+            if optSchema.Sensitive then
+                sensitiveAllFlags.Add (optSchema.Name) |> ignore
+
+                for a in optSchema.Aliases do
+                    sensitiveAllFlags.Add (a) |> ignore
+
+                match optSchema.ValueKind with
+                | InputValueKind.Boolean -> ()
+                | _ ->
+                    sensitiveValueFlags.Add (optSchema.Name) |> ignore
+
+                    for a in optSchema.Aliases do
+                        sensitiveValueFlags.Add (a) |> ignore
+
+                for sclOpt in sclCmd.Options do
+                    if String.Equals (sclOpt.Name, optSchema.Name, StringComparison.Ordinal) then
+                        let optRes = pr.GetResult (sclOpt)
+
+                        if not (isNull optRes) then
+                            for tok in optRes.Tokens do
+                                if not (String.IsNullOrWhiteSpace tok.Value) then
+                                    redactor.Register (tok.Value)
+
+        let registerArgumentSchema (sclCmd: System.CommandLine.Command) (argSchema: ArgumentSchema) =
+            if argSchema.Sensitive then
+                for sclArg in sclCmd.Arguments do
+                    if String.Equals (sclArg.Name, argSchema.Name, StringComparison.Ordinal) then
+                        let argRes = pr.GetResult (sclArg)
+
+                        if not (isNull argRes) then
+                            for tok in argRes.Tokens do
+                                if not (String.IsNullOrWhiteSpace tok.Value) then
+                                    redactor.Register (tok.Value)
+
+        let rec walkPair (sclCmd: System.CommandLine.Command) (cmdSchema: CommandSchema) =
+            for optSchema in cmdSchema.Options do
+                registerOptionSchema sclCmd optSchema
+
+            for argSchema in cmdSchema.Arguments do
+                registerArgumentSchema sclCmd argSchema
+
+            for subSchema in cmdSchema.Subcommands do
+                // Single-stage root CLIs with extensions mirror options onto synthetic "default" subcommand as well as rootCmd.
+                if
+                    obj.ReferenceEquals (sclCmd, rootCmd)
+                    && String.Equals (subSchema.Name, "default", StringComparison.Ordinal)
+                then
+                    for optSchema in subSchema.Options do
+                        registerOptionSchema rootCmd optSchema
+
+                    for argSchema in subSchema.Arguments do
+                        registerArgumentSchema rootCmd argSchema
+
+                for sclSub in sclCmd.Subcommands do
+                    if String.Equals (sclSub.Name, subSchema.Name, StringComparison.Ordinal) then
+                        walkPair sclSub subSchema
+
+        walkPair (rootCmd :> System.CommandLine.Command) rootSchema
+
+    let private trySplitInlineFlagValue (token: string) : struct (string * char * string) voption =
+        if String.IsNullOrEmpty token || token[0] <> '-' then
+            ValueNone
+        else
+            let eqIdx = token.IndexOf ('=')
+            let colonIdx = token.IndexOf (':')
+
+            let sepIdx =
+                if eqIdx > 0 && colonIdx > 0 then min eqIdx colonIdx
+                elif eqIdx > 0 then eqIdx
+                elif colonIdx > 0 then colonIdx
+                else -1
+
+            if sepIdx > 0 then
+                ValueSome (struct (token.Substring (0, sepIdx), token[sepIdx], token.Substring (sepIdx + 1)))
+            else
+                ValueNone
+
+    let prepareClientInvocation (request: CliInvocationRequest) : (string * string)[] * Redactor * string =
         let collected = Dictionary<string, string>(envKeyComparer)
+
+        let envLookup =
+            match request.EnvReader with
+            | Some r -> r
+            | None ->
+                fun key ->
+                    Environment.GetEnvironmentVariable key
+                    |> Option.ofObj
 
         match request.EnvReader with
         | None ->
@@ -121,10 +243,10 @@ module internal BridgeHelpers =
 
                     if isValidEnvKey k then
                         collected[k] <- string de.Value
-        | Some reader ->
+        | Some _ ->
             let probeKey (k: string) =
                 if isValidEnvKey k then
-                    match reader k with
+                    match envLookup k with
                     | Some v when not (isNull v) -> collected[k] <- v
                     | _ -> ()
 
@@ -140,18 +262,112 @@ module internal BridgeHelpers =
             for k in request.App.EffectiveEnv.Keys do
                 probeKey k
 
+        let queriedSchemaEnvKeys = HashSet<string>(envKeyComparer)
+
+        let schemaDoc =
             request.App.BuildSchema (
                 envReader =
                     fun k ->
-                        let vOpt = reader k
+                        if isValidEnvKey k then
+                            queriedSchemaEnvKeys.Add (k) |> ignore
+
+                        let vOpt = envLookup k
 
                         match vOpt with
-                        | Some v when isValidEnvKey k && not (isNull v) -> collected[k] <- v
+                        | Some v when
+                            request.EnvReader.IsSome
+                            && isValidEnvKey k
+                            && not (isNull v)
+                            ->
+                            collected[k] <- v
                         | _ -> ()
 
                         vOpt
             )
-            |> ignore
+
+        let redactor = Redactor ()
+
+        if queriedSchemaEnvKeys.Count > 0 then
+            let activeSensitivePaths = collectMaskedSensitiveOptionPaths schemaDoc.Command
+
+            if activeSensitivePaths.Count > 0 then
+                let baselineDoc = request.App.BuildSchema (envReader = fun _ -> None)
+                let baselineSensitivePaths = collectMaskedSensitiveOptionPaths baselineDoc.Command
+
+                for envKey in queriedSchemaEnvKeys do
+                    match envLookup envKey with
+                    | Some envVal when not (String.IsNullOrWhiteSpace envVal) ->
+                        let singleKeyDoc =
+                            request.App.BuildSchema (
+                                envReader =
+                                    fun q ->
+                                        if envKeyComparer.Equals (q, envKey) then
+                                            Some envVal
+                                        else
+                                            None
+                            )
+
+                        let singlePaths = collectMaskedSensitiveOptionPaths singleKeyDoc.Command
+                        let mutable flipsSensitive = false
+
+                        for p in singlePaths do
+                            if not (baselineSensitivePaths.Contains p) then
+                                flipsSensitive <- true
+
+                        if flipsSensitive then
+                            redactor.Register (envVal)
+                    | _ -> ()
+
+        let sensitiveAllFlags = HashSet<string>(StringComparer.Ordinal)
+        let sensitiveValueFlags = HashSet<string>(StringComparer.Ordinal)
+        let rawArgs = if isNull request.Args then Array.empty else request.Args
+
+        registerParsedSensitiveTokens request.App.RootCommand schemaDoc.Command rawArgs redactor sensitiveAllFlags sensitiveValueFlags
+
+        let commandSummary =
+            if rawArgs.Length > 0 then
+                let maskedTokens = Array.zeroCreate<string> rawArgs.Length
+                let mutable maskNext = false
+                let mutable afterDoubleDash = false
+
+                for i = 0 to rawArgs.Length - 1 do
+                    let tok = if isNull rawArgs[i] then "" else rawArgs[i]
+
+                    if
+                        not afterDoubleDash
+                        && String.Equals (tok, "--", StringComparison.Ordinal)
+                    then
+                        afterDoubleDash <- true
+                        maskNext <- false
+                        maskedTokens[i] <- "--"
+                    elif maskNext then
+                        maskNext <- false
+
+                        if not (String.IsNullOrWhiteSpace tok) then
+                            redactor.Register (tok)
+
+                        maskedTokens[i] <- "***"
+                    elif not afterDoubleDash then
+                        match trySplitInlineFlagValue tok with
+                        | ValueSome (struct (flagPart, sep, rhs)) when sensitiveAllFlags.Contains flagPart ->
+                            if not (String.IsNullOrWhiteSpace rhs) then
+                                redactor.Register (rhs)
+
+                            maskedTokens[i] <- flagPart + string sep + "***"
+                        | _ ->
+                            if sensitiveValueFlags.Contains tok then
+                                maskNext <- true
+                                maskedTokens[i] <- redactor.Mask tok
+                            else
+                                maskedTokens[i] <- redactor.Mask tok
+                    else
+                        maskedTokens[i] <- redactor.Mask tok
+
+                String.Join (" ", maskedTokens)
+            elif not request.MatchedCommandPath.IsEmpty then
+                redactor.Mask (String.Join (" ", request.MatchedCommandPath))
+            else
+                "default"
 
         let pairs = Array.zeroCreate<string * string> collected.Count
         let mutable idx = 0
@@ -161,11 +377,38 @@ module internal BridgeHelpers =
             idx <- idx + 1
 
         Array.sortInPlaceWith (fun (ka, _) (kb, _) -> StringComparer.Ordinal.Compare (ka, kb)) pairs
-        pairs
+        pairs, redactor, commandSummary
 
-    let formatCommandSummary (commandPath: string list) (args: string[]) : string =
+    let private looksLikeSensitiveFlagName (flag: string) : bool =
+        not (String.IsNullOrEmpty flag)
+        && flag[0] = '-'
+        && (flag.Contains ("secret", StringComparison.OrdinalIgnoreCase)
+            || flag.Contains ("token", StringComparison.OrdinalIgnoreCase)
+            || flag.Contains ("key", StringComparison.OrdinalIgnoreCase)
+            || flag.Contains ("password", StringComparison.OrdinalIgnoreCase)
+            || flag.Contains ("passwd", StringComparison.OrdinalIgnoreCase))
+
+    let formatFallbackCommandSummary (commandPath: string list) (args: string[]) : string =
         if not (isNull args) && args.Length > 0 then
-            String.Join (" ", args)
+            let masked = Array.zeroCreate<string> args.Length
+            let mutable maskNext = false
+
+            for i = 0 to args.Length - 1 do
+                let tok = if isNull args[i] then "" else args[i]
+
+                if maskNext then
+                    maskNext <- false
+                    masked[i] <- "***"
+                else
+                    match trySplitInlineFlagValue tok with
+                    | ValueSome (struct (flagPart, sep, _)) when looksLikeSensitiveFlagName flagPart -> masked[i] <- flagPart + string sep + "***"
+                    | _ ->
+                        if looksLikeSensitiveFlagName tok then
+                            maskNext <- true
+
+                        masked[i] <- tok
+
+            String.Join (" ", masked)
         elif not commandPath.IsEmpty then
             String.Join (" ", commandPath)
         else
@@ -202,6 +445,7 @@ type internal BridgeHello =
       IsAi: bool
       CommandPath: string list
       Args: string[]
+      CommandSummary: string option
       Cwd: string
       Env: (string * string)[] }
 
@@ -374,6 +618,9 @@ module internal BridgeWire =
                   "isAi", Encode.bool v.IsAi
                   "commandPath", encodeStringList v.CommandPath
                   "args", Encode.array (Array.map Encode.string v.Args)
+                  match v.CommandSummary with
+                  | Some summary -> "commandSummary", Encode.string summary
+                  | None -> ()
                   "cwd", Encode.string v.Cwd
                   "env", Encode.array (Array.map (fun (k, vl) -> Encode.array [| Encode.string k; Encode.string vl |]) v.Env) ]
 
@@ -384,6 +631,7 @@ module internal BridgeWire =
                   IsAi = get.Required.Field "isAi" Decode.bool
                   CommandPath = get.Required.Field "commandPath" (Decode.list Decode.string)
                   Args = get.Required.Field "args" (Decode.array Decode.string)
+                  CommandSummary = get.Optional.Field "commandSummary" Decode.string
                   Cwd = get.Required.Field "cwd" Decode.string
                   Env = get.Required.Field "env" (Decode.array envPairDecoder) })
             |> validateFormatVersion "BridgeHello" _.FormatVersion
@@ -766,12 +1014,24 @@ type TuiBridgeServer(socketPath: string, handler: ITuiBridgeHandler) =
     let mutable disposed = 0
     let mutable listeningFlag = 0
 
-    let tryBindSocketOnce () : Result<Socket, SocketError> =
+    let tryReadSocketFileStamp () : struct (int64 * int64) voption =
+        try
+            let fi = FileInfo (resolvedSocketPath)
+            fi.Refresh ()
+
+            if fi.Exists then
+                ValueSome (struct (fi.CreationTimeUtc.Ticks, fi.LastWriteTimeUtc.Ticks))
+            else
+                ValueNone
+        with _ ->
+            ValueNone
+
+    let tryBindSocketOnce () : Result<Socket * struct (int64 * int64) voption, SocketError> =
         let s = new Socket (AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
 
         try
             s.Bind (UnixDomainSocketEndPoint (resolvedSocketPath))
-            s.Listen (16)
+            s.Listen (64)
 
             if not (OperatingSystem.IsWindows ()) then
                 try
@@ -779,7 +1039,8 @@ type TuiBridgeServer(socketPath: string, handler: ITuiBridgeHandler) =
                 with _ ->
                     ()
 
-            Ok s
+            let stampOpt = tryReadSocketFileStamp ()
+            Ok (s, stampOpt)
         with :? SocketException as sex ->
             try
                 s.Dispose ()
@@ -801,19 +1062,19 @@ type TuiBridgeServer(socketPath: string, handler: ITuiBridgeHandler) =
 
             true
         with :? SocketException as sex ->
-            sex.SocketErrorCode = SocketError.AccessDenied
+            BridgeHelpers.isTransientOrProtectedSocketError sex.SocketErrorCode
 
-    let listenSocketOpt, ownsSocketFile =
+    let listenSocketOpt, boundSocketStampOpt, ownsSocketFile =
         TuiBridgePaths.ensureSocketDirectory resolvedSocketPath
 
         match tryBindSocketOnce () with
-        | Ok bound ->
+        | Ok (bound, stampOpt) ->
             listeningFlag <- 1
-            ValueSome bound, true
+            ValueSome bound, stampOpt, true
         | Error _ ->
             if isLiveListenerPresent () then
                 // Another live TUI instance owns this socket path: leave its socket untouched!
-                ValueNone, false
+                ValueNone, ValueNone, false
             else
                 // Stale socket file from an ungracefully terminated process: unlink and retry once.
                 try
@@ -823,10 +1084,10 @@ type TuiBridgeServer(socketPath: string, handler: ITuiBridgeHandler) =
                     ()
 
                 match tryBindSocketOnce () with
-                | Ok boundRetry ->
+                | Ok (boundRetry, stampOpt) ->
                     listeningFlag <- 1
-                    ValueSome boundRetry, true
-                | Error _ -> ValueNone, false
+                    ValueSome boundRetry, stampOpt, true
+                | Error _ -> ValueNone, ValueNone, false
 
     let writeEventLine (writeGate: obj) (writer: StreamWriter) (payload: BridgeEventPayload) : unit =
         let frame = { FormatVersion = BridgeWire.CurrentFormatVersion; Payload = payload }
@@ -879,18 +1140,29 @@ type TuiBridgeServer(socketPath: string, handler: ITuiBridgeHandler) =
                                 Task.Run<unit>(
                                     Func<Task<unit>>(fun () ->
                                         task {
-                                            try
-                                                let! line = reader.ReadLineAsync ()
+                                            let mutable keepMonitoring = true
 
-                                                if Volatile.Read (&execFinished) = 0 then
-                                                    if
-                                                        isNull line
-                                                        || String.Equals (line.Trim (), "cancel", StringComparison.OrdinalIgnoreCase)
-                                                    then
-                                                        try
-                                                            runCts.Cancel ()
-                                                        with _ ->
-                                                            ()
+                                            try
+                                                while keepMonitoring
+                                                      && Volatile.Read (&execFinished) = 0 do
+                                                    let! line = reader.ReadLineAsync ()
+
+                                                    if isNull line then
+                                                        keepMonitoring <- false
+
+                                                        if Volatile.Read (&execFinished) = 0 then
+                                                            try
+                                                                runCts.Cancel ()
+                                                            with _ ->
+                                                                ()
+                                                    elif String.Equals (line.Trim (), "cancel", StringComparison.OrdinalIgnoreCase) then
+                                                        keepMonitoring <- false
+
+                                                        if Volatile.Read (&execFinished) = 0 then
+                                                            try
+                                                                runCts.Cancel ()
+                                                            with _ ->
+                                                                ()
                                             with _ ->
                                                 if Volatile.Read (&execFinished) = 0 then
                                                     try
@@ -967,7 +1239,11 @@ type TuiBridgeServer(socketPath: string, handler: ITuiBridgeHandler) =
                                 else
                                     RemoteRunOrigin.BridgedExternal
 
-                            let summary = BridgeHelpers.formatCommandSummary hello.CommandPath hello.Args
+                            let summary =
+                                match hello.CommandSummary with
+                                | Some s when not (String.IsNullOrWhiteSpace s) -> s
+                                | _ -> BridgeHelpers.formatFallbackCommandSummary hello.CommandPath hello.Args
+
                             let runId = handler.BeginTelemetryRun (origin, summary)
                             let welcome = { FormatVersion = BridgeWire.CurrentFormatVersion; Mode = TelemetryOnly runId }
                             let welcomeJson = BridgeWire.welcomeCodec.Encode welcome
@@ -1075,6 +1351,8 @@ type TuiBridgeServer(socketPath: string, handler: ITuiBridgeHandler) =
     interface IDisposable with
         member _.Dispose() =
             if Interlocked.CompareExchange (&disposed, 1, 0) = 0 then
+                let graceBudgetMs = 2000
+                let graceSw = Stopwatch.StartNew ()
                 Interlocked.Exchange (&listeningFlag, 0) |> ignore
 
                 try
@@ -1091,6 +1369,21 @@ type TuiBridgeServer(socketPath: string, handler: ITuiBridgeHandler) =
                         with _ ->
                             ()
                     | ValueNone -> ()
+
+                    // Unlink immediately after closing listener, before waiting on inflight client tasks,
+                    // only if the file metadata still matches our bound socket instance and no new listener owns it.
+                    try
+                        if File.Exists resolvedSocketPath then
+                            let stampMatches =
+                                match boundSocketStampOpt, tryReadSocketFileStamp () with
+                                | ValueSome (struct (expC, expW)), ValueSome (struct (actC, actW)) -> expC = actC && expW = actW
+                                | ValueNone, ValueSome _ -> true
+                                | _ -> false
+
+                            if stampMatches && not (isLiveListenerPresent ()) then
+                                File.Delete resolvedSocketPath
+                    with _ ->
+                        ()
 
                     let inflightSockets, inflightTasks =
                         lock clientGate (fun () ->
@@ -1109,22 +1402,23 @@ type TuiBridgeServer(socketPath: string, handler: ITuiBridgeHandler) =
                         with _ ->
                             ()
 
-                    try
-                        acceptLoopTask.Wait (1000) |> ignore
-                    with _ ->
-                        ()
+                    let remainingAcceptMs = max 0 (graceBudgetMs - int graceSw.ElapsedMilliseconds)
 
-                    if inflightTasks.Length > 0 then
+                    if remainingAcceptMs > 0 then
                         try
-                            Task.WaitAll (inflightTasks, 1000) |> ignore
+                            acceptLoopTask.Wait (remainingAcceptMs) |> ignore
                         with _ ->
                             ()
 
-                    try
-                        if File.Exists resolvedSocketPath then
-                            File.Delete resolvedSocketPath
-                    with _ ->
-                        ()
+                    if inflightTasks.Length > 0 then
+                        let remainingInflightMs = max 0 (graceBudgetMs - int graceSw.ElapsedMilliseconds)
+
+                        if remainingInflightMs > 0 then
+                            try
+                                Task.WaitAll (inflightTasks, remainingInflightMs)
+                                |> ignore
+                            with _ ->
+                                ()
 
                 stopCts.Dispose ()
 
@@ -1143,6 +1437,43 @@ module TuiBridgeClient =
                         writer.Flush ()
                     with _ ->
                         Interlocked.Exchange (broken, 1) |> ignore)
+
+    let private flattenReportsPostOrder (reports: ScopeReport list) : ScopeReport[] =
+        let acc = ResizeArray<ScopeReport>()
+
+        let rec visit (items: ScopeReport list) =
+            for r in items do
+                visit r.Nested
+                acc.Add (r)
+
+        visit reports
+        acc.ToArray ()
+
+    let private resolveMaskedTelemetryOutcome
+        (rawOutcome: StageOutcome)
+        (rawReports: ScopeReport list)
+        (maskedReports: ScopeReport[])
+        (clientRedactor: Redactor)
+        : StageOutcome =
+        match rawOutcome with
+        | StageOutcome.Skipped (ValueSome rawReason) ->
+            let rawFlat = flattenReportsPostOrder rawReports
+            let mutable observerMasked: StageOutcome voption = ValueNone
+
+            if rawFlat.Length = maskedReports.Length then
+                let mutable i = 0
+
+                while i < rawFlat.Length && observerMasked.IsNone do
+                    if rawFlat[i].Outcome = StageOutcome.Skipped (ValueSome rawReason) then
+                        observerMasked <- ValueSome maskedReports[i].Outcome
+
+                    i <- i + 1
+
+            match observerMasked with
+            | ValueSome (StageOutcome.Skipped (ValueSome obsReason)) -> StageOutcome.Skipped (ValueSome (clientRedactor.Mask obsReason))
+            | ValueSome other -> other
+            | ValueNone -> StageOutcome.Skipped (ValueSome (clientRedactor.Mask rawReason))
+        | other -> other
 
     /// Attempts to forward <c>request</c> to an active <see cref="T:Ranvier.Build.Tui.TuiBridgeServer"/> according to <c>policy</c>,
     /// returning <c>ValueNone</c> on policy opt-out, absent socket, or stale-socket cleanup so local execution proceeds transparently.
@@ -1197,7 +1528,7 @@ module TuiBridgeClient =
                                     clientSocket.Connect (UnixDomainSocketEndPoint (socketPath))
                                     true
                                 with :? SocketException as sex ->
-                                    if sex.SocketErrorCode <> SocketError.AccessDenied then
+                                    if not (BridgeHelpers.isTransientOrProtectedSocketError sex.SocketErrorCode) then
                                         try
                                             if File.Exists socketPath then
                                                 File.Delete socketPath
@@ -1214,7 +1545,7 @@ module TuiBridgeClient =
                                     | Some fp when not (String.IsNullOrWhiteSpace fp) -> fp
                                     | _ -> TuiBridgePaths.computeEntryFingerprint None
 
-                                let clientEnv = BridgeHelpers.collectClientEnvironment request
+                                let clientEnv, clientRedactor, commandSummary = BridgeHelpers.prepareClientInvocation request
 
                                 let hello =
                                     { FormatVersion = BridgeWire.CurrentFormatVersion
@@ -1222,6 +1553,7 @@ module TuiBridgeClient =
                                       IsAi = isAi
                                       CommandPath = request.MatchedCommandPath
                                       Args = request.Args
+                                      CommandSummary = Some commandSummary
                                       Cwd = request.EffectiveWorkDir
                                       Env = clientEnv }
 
@@ -1333,6 +1665,8 @@ module TuiBridgeClient =
 
                                     | TelemetryOnly _ ->
                                         let socketBroken = ref 0
+                                        let observerGate = obj ()
+                                        let completedMaskedReports = ResizeArray<ScopeReport>()
 
                                         let telemetryObserver =
                                             { new IRunObserver with
@@ -1344,6 +1678,8 @@ module TuiBridgeClient =
                                                         sendTelemetryFrame writeGate writer socketBroken (OutputChunk (stdStream, text))
 
                                                 member _.OnStageCompleted(report) =
+                                                    lock observerGate (fun () -> completedMaskedReports.Add (report))
+
                                                     sendTelemetryFrame
                                                         writeGate
                                                         writer
@@ -1363,16 +1699,16 @@ module TuiBridgeClient =
                                                 bypassExtensions = true
                                             )
 
+                                        let maskedSnap = lock observerGate (fun () -> completedMaskedReports.ToArray ())
+
+                                        let safeOutcome =
+                                            resolveMaskedTelemetryOutcome localResult.Outcome localResult.Reports maskedSnap clientRedactor
+
                                         sendTelemetryFrame
                                             writeGate
                                             writer
                                             socketBroken
-                                            (Completed (
-                                                localResult.ExitCode,
-                                                localResult.Outcome,
-                                                localResult.Elapsed.TotalMilliseconds,
-                                                localResult.Timings
-                                            ))
+                                            (Completed (localResult.ExitCode, safeOutcome, localResult.Elapsed.TotalMilliseconds, []))
 
                                         if Volatile.Read (&socketBroken.contents) = 0 then
                                             try
