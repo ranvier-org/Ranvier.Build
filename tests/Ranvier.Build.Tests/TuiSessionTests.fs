@@ -8,6 +8,7 @@ open System.Text
 open System.Threading
 open System.Threading.Tasks
 open Expecto
+open Ranvier
 open Ranvier.Build
 open Ranvier.Build.Tui
 open Ranvier.Build.Wire
@@ -997,6 +998,423 @@ let private fixRound1RegressionTests =
                   Expect.equal session.ActiveTab.Peek TuiTab.ExplainTab "First bare '2' after Ctrl+R must switch to ExplainTab")
           } ]
 
+let private finalReviewRegressionTests =
+    testList
+        "final-review-regressions"
+        [ test "Bypassed sibling leaf stage ('groupB/step') preserves completed 'groupA/step' Succeeded status and separate skipped row + logs" {
+              withTempDir "dup-leaf" (fun tmp ->
+                  let opts = { TuiOptions.Default with BridgePolicy = TuiBridgePolicy.Disabled }
+
+                  let app =
+                      cli {
+                          cliName "demo"
+                          workdir tmp
+                          tuiWith (fun _ -> opts)
+
+                          command "pipeline" {
+                              stage "groupA" {
+                                  stage "step" {
+                                      proc {
+                                          let! ctx = Proc.context
+                                          ctx.WriteLine ("GROUP_A_STEP_SUCCEEDED_LOG")
+                                      }
+                                  }
+                              }
+
+                              stage "groupB" {
+                                  stage "step" {
+                                      Stage.when' (false, "groupB step not needed")
+                                      proc { return () }
+                                  }
+                              }
+                          }
+                      }
+
+                  use session = TuiSession.CreateHeadless (app, options = opts, initialWidth = 124, initialHeight = 35)
+                  let frame = Frame.create 124 35
+                  session.RenderFrame (frame) |> ignore
+
+                  Expect.isSome (session.StartCommandRun "pipeline") "Expected pipeline run to start"
+                  waitUntil
+                      5000
+                      (fun () -> session.RenderFrame (frame) |> ignore)
+                      (fun () ->
+                          session.ActiveRunCount = 0
+                          && session.TotalRunCount = 1)
+                      "pipeline run settled"
+
+                  session.Dispatch (altChar '3') |> ignore
+                  session.RenderFrame (frame) |> ignore
+                  let outText = frameText frame
+
+                  // Both groupA's Succeeded '✓ step' and groupB's Skipped '↷ step' must appear separately!
+                  Expect.stringContains outText "  ✓ step" "Expected groupA child 'step' to remain Succeeded ('✓ step')"
+                  Expect.stringContains outText "  ↷ step" "Expected groupB bypassed child 'step' to appear separately as Skipped ('↷ step')"
+                  Expect.stringContains outText "GROUP_A_STEP_SUCCEEDED_LOG" "Expected groupA/step output log preserved"
+                  Expect.stringContains outText "groupB step not needed" "Expected groupB/step skipped log line preserved (not suppressed!)"
+
+                  // Filtering by groupA shows GROUP_A_STEP_SUCCEEDED_LOG and hides groupB's skip line
+                  match tryFindSubstringCoords frame "✓ groupA" with
+                  | Some (struct (gx, gy)) ->
+                      for ev in clickAt (gx + 1) gy do
+                          session.Dispatch (ev) |> ignore
+                      session.RenderFrame (frame) |> ignore
+                      let groupAText = frameText frame
+                      Expect.stringContains groupAText "GROUP_A_STEP_SUCCEEDED_LOG" "Expected groupA log visible when filtered to groupA"
+                      Expect.isFalse
+                          (groupAText.Contains ("groupB step not needed", StringComparison.Ordinal))
+                          "Expected groupB skip log excluded when filtered to groupA"
+                  | None -> failtest $"Expected '✓ groupA' stage row in 3 Output:\n{outText}")
+          }
+
+          test
+              "[AI*] TelemetryOnly runs support per-stage output filtering, forward annotations, and surface redacted Proc.fail diagnostics in 3 Output" {
+              withTempDir "ai-star" (fun tmp ->
+                  let sockPath = Path.Combine (tmp, "aistar.sock")
+                  let secretVal = "AISTAR_SECRET_8899"
+
+                  let hostOpts = { TuiOptions.Default with SocketPathOverride = Some sockPath; EntryFingerprintOverride = Some "fp-tui-v1" }
+
+                  let hostApp =
+                      cli {
+                          cliName "demo"
+                          workdir tmp
+                          tuiWith (fun _ -> hostOpts)
+                          command "placeholder" { return 0 }
+                      }
+
+                  let apiKeyOpt = Opt.string "--api-key" |> Opt.sensitive
+
+                  let clientApp =
+                      cli {
+                          cliName "demo"
+                          workdir tmp
+                          tuiWith (fun o -> { o with SocketPathOverride = Some sockPath; EntryFingerprintOverride = Some "fp-client-v2-modified" })
+
+                          command "staged" {
+                              stage "first-stage" {
+                                  let! key = apiKeyOpt
+
+                                  proc {
+                                      let! ctx = Proc.context
+                                      ctx.WriteLine ("FIRST_STAGE_ONLY_LOG key=" + key)
+                                      do! Proc.annotate (Annotation.warning ("FIRST_STAGE_WARN " + key))
+                                  }
+                              }
+
+                              stage "second-stage" {
+                                  let! key = apiKeyOpt
+
+                                  proc {
+                                      let! ctx = Proc.context
+                                      ctx.WriteLine ("SECOND_STAGE_ONLY_LOG")
+                                      return! Proc.fail ("telemetry failure diagnostic " + key)
+                                  }
+                              }
+                          }
+                      }
+
+                  use session = TuiSession.CreateHeadless (hostApp, options = hostOpts, initialWidth = 124, initialHeight = 35)
+                  let frame = Frame.create 124 35
+                  session.RenderFrame (frame) |> ignore
+
+                  use aiOut = new StringWriter (NewLine = "\n")
+                  use aiErr = new StringWriter (NewLine = "\n")
+                  let res =
+                      clientApp.Invoke (
+                          [ "staged"; "--api-key"; secretVal ],
+                          output = aiOut,
+                          error = aiErr,
+                          envReader = mapEnv [ "CLAUDECODE", "1" ]
+                      )
+
+                  Expect.equal res.ExitCode 1 "Expected failing TelemetryOnly stage command to exit 1"
+
+                  waitUntil
+                      5000
+                      (fun () -> session.RenderFrame (frame) |> ignore)
+                      (fun () ->
+                          session.TotalRunCount = 1
+                          && session.ActiveRunCount = 0)
+                      "TelemetryOnly run settled in TuiSession"
+
+                  session.Dispatch (altChar '3') |> ignore
+                  session.RenderFrame (frame) |> ignore
+                  let allOutText = frameText frame
+
+                  Expect.stringContains allOutText "[AI*]" "Expected [AI*] origin badge"
+                  Expect.stringContains allOutText "FIRST_STAGE_ONLY_LOG key=***" "Expected first-stage log masked in [AI*] 3 Output"
+                  Expect.stringContains allOutText "[FIRST_STAGE_WARN ***]" "Expected OnAnnotation forwarded and masked in [AI*] 3 Output"
+                  Expect.stringContains
+                      allOutText
+                      "telemetry failure diagnostic ***"
+                      "Expected Proc.fail diagnostic surfaced and masked in [AI*] 3 Output"
+                  Expect.isFalse (allOutText.Contains (secretVal, StringComparison.Ordinal)) "[AI*] 3 Output must never leak secret value"
+
+                  // Click 'first-stage' to filter [AI*] output exclusively to first-stage
+                  match tryFindSubstringCoords frame "first-stage" with
+                  | Some (struct (fx, fy)) ->
+                      for ev in clickAt (fx + 1) fy do
+                          session.Dispatch (ev) |> ignore
+                      session.RenderFrame (frame) |> ignore
+                      let firstOnlyText = frameText frame
+                      Expect.stringContains firstOnlyText "FIRST_STAGE_ONLY_LOG" "Expected first-stage log visible when filtered to first-stage"
+                      Expect.stringContains firstOnlyText "[FIRST_STAGE_WARN ***]" "Expected first-stage annotation visible when filtered"
+                      Expect.isFalse
+                          (firstOnlyText.Contains ("SECOND_STAGE_ONLY_LOG", StringComparison.Ordinal))
+                          "Expected second-stage log hidden when [AI*] run is filtered to first-stage"
+                      Expect.isFalse
+                          (firstOnlyText.Contains ("telemetry failure diagnostic", StringComparison.Ordinal))
+                          "Expected second-stage failure diagnostic hidden when filtered to first-stage"
+                  | None -> failtest $"Expected clickable 'first-stage' row in [AI*] 3 Output:\n{allOutText}")
+          }
+
+          test
+              "Select dropdown popups match active theme PopupBg/CanvasFg after theme switches and [Theme: ... ▾] highlights on Ctrl+Tab from 4 Terminal" {
+              withTempDir "select-theme-focus" (fun tmp ->
+                  let probeDll = ChildProbePath.resolve ()
+
+                  let envOpt =
+                      Opt.choices "--env" [ "dev-choice", "dev-choice"; "prod-choice", "prod-choice" ]
+                      |> Opt.def "dev-choice"
+
+                  let tagsOpt = Opt.manyChoices "--tags" [ "alpha-opt", "alpha-opt"; "omega-opt", "omega-opt" ]
+                  let noteOpt = Opt.string "--note" |> Opt.def "keep-me"
+
+                  let opts =
+                      { TuiOptions.Default with
+                          BridgePolicy = TuiBridgePolicy.Disabled
+                          ShellOverride = Some ("dotnet", [ probeDll; "--interactive-echo" ]) }
+
+                  let app =
+                      cli {
+                          cliName "demo"
+                          workdir tmp
+                          tuiWith (fun _ -> opts)
+
+                          command "deploy" {
+                              stage "ship" {
+                                  let! _ = envOpt
+                                  and! _ = tagsOpt
+                                  and! _ = noteOpt
+                                  proc { return () }
+                              }
+                          }
+                      }
+
+                  use session = TuiSession.CreateHeadless (app, options = opts, initialWidth = 124, initialHeight = 35)
+                  let frame = Frame.create 124 35
+                  session.RenderFrame (frame) |> ignore
+
+                  // Modify --note first so we also confirm CommandFormStore values survive theme switches
+                  match tryFindSubstringCoords frame "keep-me" with
+                  | Some (struct (nx, ny)) ->
+                      for ev in clickAt nx ny do
+                          session.Dispatch (ev) |> ignore
+                      session.Dispatch (charKey '!') |> ignore
+                      session.Dispatch (keyPress Key.Escape 0 Modifiers.None)
+                      |> ignore
+                      session.RenderFrame (frame) |> ignore
+                  | None -> failtest $"Expected 'keep-me' input:\n{frameText frame}"
+
+                  Expect.stringContains (frameText frame) "[modified: 1]" "Expected 1 modified field before theme switch"
+
+                  // Switch to Ranvier Light and open both Select.single ('dev-choice') and Select.multiple ('(none)') popups
+                  session.Graph.Run (fun () -> session.ActiveTheme.Value <- TuiTheme.ranvierLight)
+                  session.RenderFrame (frame) |> ignore
+                  Expect.stringContains (frameText frame) "[modified: 1]" "Expected modified field preserved after switching to Ranvier Light"
+
+                  match tryFindSubstringCoords frame "dev-choice" with
+                  | Some (struct (sx, sy)) ->
+                      for ev in clickAt sx sy do
+                          session.Dispatch (ev) |> ignore
+                      session.RenderFrame (frame) |> ignore
+
+                      match tryFindSubstringCoords frame "prod-choice" with
+                      | Some (struct (px, py)) ->
+                          let popupCell = frame.Cells[py * frame.Width + px]
+                          Expect.equal
+                              popupCell.Paint.Background
+                              TuiTheme.ranvierLight.PopupBg
+                              "Expected Select.single popup background to match TuiTheme.ranvierLight.PopupBg"
+                      | None -> failtest $"Expected open Select.single popup showing 'prod-choice':\n{frameText frame}"
+
+                      session.Dispatch (keyPress Key.Escape 0 Modifiers.None)
+                      |> ignore
+                      session.RenderFrame (frame) |> ignore
+                  | None -> failtest $"Expected 'dev-choice' Select.single anchor:\n{frameText frame}"
+
+                  // Switch to Ranvier Dark and open Select.multiple ('(none)') popup
+                  session.Graph.Run (fun () -> session.ActiveTheme.Value <- TuiTheme.ranvierDark)
+                  session.RenderFrame (frame) |> ignore
+                  Expect.stringContains (frameText frame) "[modified: 1]" "Expected modified field preserved after switching to Ranvier Dark"
+
+                  match tryFindSubstringCoords frame "(none)" with
+                  | Some (struct (mx, my)) ->
+                      for ev in clickAt mx my do
+                          session.Dispatch (ev) |> ignore
+                      session.RenderFrame (frame) |> ignore
+
+                      match tryFindSubstringCoords frame "[ ] omega-opt" with
+                      | Some (struct (ox, oy)) ->
+                          let multiCell = frame.Cells[oy * frame.Width + ox]
+                          Expect.equal
+                              multiCell.Paint.Background
+                              TuiTheme.ranvierDark.PopupBg
+                              "Expected Select.multiple popup background to match TuiTheme.ranvierDark.PopupBg"
+                      | None -> failtest $"Expected open Select.multiple popup showing '[ ] omega-opt':\n{frameText frame}"
+
+                      session.Dispatch (keyPress Key.Escape 0 Modifiers.None)
+                      |> ignore
+                      session.RenderFrame (frame) |> ignore
+                  | None -> failtest $"Expected '(none)' Select.multiple anchor:\n{frameText frame}"
+
+                  // Verify [Theme: Ranvier Dark ▾] focus highlight updates immediately upon Ctrl+Tab from 4 Terminal
+                  let unfocusedBg =
+                      match tryFindSubstringCoords frame "[Theme: Ranvier Dark" with
+                      | Some (struct (tx, ty)) -> frame.Cells[ty * frame.Width + tx].Paint.Background
+                      | None -> failtest "Expected [Theme: Ranvier Dark ▾] in top bar"
+
+                  Expect.equal unfocusedBg TuiTheme.ranvierDark.SurfaceAltBg "Expected unfocused themeBtn to use SurfaceAltBg"
+
+                  session.Dispatch (altChar '4') |> ignore
+                  session.RenderFrame (frame) |> ignore
+                  waitUntil
+                      5000
+                      (fun () -> session.RenderFrame (frame) |> ignore)
+                      (fun () -> (frameText frame).Contains("ready", StringComparison.Ordinal))
+                      "4 Terminal ChildProbe ready"
+
+                  session.Dispatch (keyPress Key.Tab 0 Modifiers.Control)
+                  |> ignore
+                  session.RenderFrame (frame) |> ignore
+
+                  match tryFindSubstringCoords frame "[Theme: Ranvier Dark" with
+                  | Some (struct (tx, ty)) ->
+                      let focusedCell = frame.Cells[ty * frame.Width + tx]
+                      Expect.equal
+                          focusedCell.Paint.Background
+                          TuiTheme.ranvierDark.FocusBg
+                          "Expected Ctrl+Tab from 4 Terminal to highlight [Theme: ... ▾] with FocusBg"
+                      Expect.equal
+                          focusedCell.Paint.Foreground
+                          TuiTheme.ranvierDark.Bright
+                          "Expected Ctrl+Tab from 4 Terminal to highlight [Theme: ... ▾] with Bright fg"
+                  | None -> failtest "Expected [Theme: Ranvier Dark ▾] visible after Ctrl+Tab"
+
+                  // Pressing Tab moves focus to next button and restores unfocused SurfaceAltBg on themeBtn
+                  session.Dispatch (keyPress Key.Tab 0 Modifiers.None)
+                  |> ignore
+                  session.RenderFrame (frame) |> ignore
+
+                  match tryFindSubstringCoords frame "[Theme: Ranvier Dark" with
+                  | Some (struct (tx, ty)) ->
+                      Expect.equal
+                          frame.Cells[ty * frame.Width + tx].Paint.Background
+                          TuiTheme.ranvierDark.SurfaceAltBg
+                          "Expected themeBtn to return to SurfaceAltBg after Tab moves focus away"
+                  | None -> failtest "Expected [Theme: Ranvier Dark ▾] visible after Tab")
+          }
+
+          test "StageCommand pre-stage CycleDetected surfaces in 3 Output and LocalTui DisplayPreview masks env-backed secrets" {
+              withTempDir "cycle-and-mask" (fun tmp ->
+                  let envSecret = "LOCAL_ENV_SECRET_4455"
+                  let oldEnv = Environment.GetEnvironmentVariable ("TUI_LOCAL_MASK_ENV")
+                  Environment.SetEnvironmentVariable ("TUI_LOCAL_MASK_ENV", envSecret)
+
+                  try
+                      let secEnvOpt =
+                          Opt.stringOption "--auth"
+                          |> Opt.defFromEnv "TUI_LOCAL_MASK_ENV"
+                          |> Opt.sensitive
+
+                      let noteOpt =
+                          Opt.string "--note"
+                          |> Opt.def ("plain-" + envSecret)
+
+                      let prodA =
+                          produce "cycle-alpha" {
+                              return!
+                                  Proc.ofTask (fun _ ->
+                                      Task.FromException<string>(Ranvier.Dag.CycleDetected [ "cycle-alpha"; "cycle-beta"; "cycle-alpha" ]))
+                          }
+
+                      let opts = { TuiOptions.Default with BridgePolicy = TuiBridgePolicy.Disabled }
+
+                      let app =
+                          cli {
+                              cliName "demo"
+                              workdir tmp
+                              tuiWith (fun _ -> opts)
+
+                              command "masked-local" {
+                                  stage "step" {
+                                      let! _ = secEnvOpt
+                                      and! _ = noteOpt
+                                      proc { return () }
+                                  }
+                              }
+
+                              command "cyclic" {
+                                  stage "broken-graph" {
+                                      let! _ = prodA
+                                      proc { return () }
+                                  }
+                              }
+                          }
+
+                      use session = TuiSession.CreateHeadless (app, options = opts, initialWidth = 124, initialHeight = 35)
+                      let frame = Frame.create 124 35
+                      session.RenderFrame (frame) |> ignore
+
+                      // 1. LocalTui masks env-backed secret even if embedded in a plain option value on DisplayPreview
+                      session.Dispatch (ctrlChar '1') |> ignore
+                      // Update '--note' to force ModifiedCount > 0 so DisplayPreview includes '--note ...'
+                      match tryFindSubstringCoords frame ("plain-" + envSecret) with
+                      | Some (struct (nx, ny)) ->
+                          for ev in clickAt nx ny do
+                              session.Dispatch (ev) |> ignore
+                          session.Dispatch (charKey '!') |> ignore
+                          session.Dispatch (keyPress Key.Escape 0 Modifiers.None)
+                          |> ignore
+                          session.RenderFrame (frame) |> ignore
+                      | None -> ()
+
+                      Expect.isSome (session.StartCommandRun "masked-local") "Expected masked-local run to start"
+                      waitUntil
+                          5000
+                          (fun () -> session.RenderFrame (frame) |> ignore)
+                          (fun () ->
+                              session.ActiveRunCount = 0
+                              && session.TotalRunCount = 1)
+                          "masked-local settled"
+
+                      session.Dispatch (altChar '3') |> ignore
+                      session.RenderFrame (frame) |> ignore
+                      let maskedOut = frameText frame
+                      Expect.isFalse
+                          (maskedOut.Contains (envSecret, StringComparison.Ordinal))
+                          "LocalTui RUNS and 3 Output header must mask env-backed secret in DisplayPreview"
+
+                      // 2. StageCommand with CycleDetected surfaces cycle error message in 3 Output
+                      Expect.isSome (session.StartCommandRun "cyclic") "Expected cyclic stage command run to start"
+                      waitUntil
+                          5000
+                          (fun () -> session.RenderFrame (frame) |> ignore)
+                          (fun () ->
+                              session.ActiveRunCount = 0
+                              && session.TotalRunCount = 2)
+                          "cyclic run settled"
+
+                      session.Dispatch (altChar '3') |> ignore
+                      session.RenderFrame (frame) |> ignore
+                      let cycleText = frameText frame
+                      Expect.stringContains cycleText "Dependency cycle detected" "Expected CycleDetected diagnostic visible in 3 Output"
+                      Expect.stringContains cycleText "cycle-alpha" "Expected cyclic producer name visible in 3 Output"
+                  finally
+                      Environment.SetEnvironmentVariable ("TUI_LOCAL_MASK_ENV", oldEnv))
+          } ]
+
 let tests =
     testList
         "TuiSession"
@@ -1005,4 +1423,5 @@ let tests =
           terminalTabTests
           vimSafeEscAndQuitTests
           themeAndResponsiveTests
-          fixRound1RegressionTests ]
+          fixRound1RegressionTests
+          finalReviewRegressionTests ]

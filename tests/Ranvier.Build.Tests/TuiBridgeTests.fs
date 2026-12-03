@@ -147,8 +147,8 @@ type private RecordingBridgeHandler
     let bridgedCalls = ResizeArray<BridgedCallRecord>()
     let telemetryRuns = ResizeArray<TelemetryRunRecord>()
     let telemetryStagesStarted = ResizeArray<int64 * string list>()
-    let telemetryOutputs = ResizeArray<int64 * StdStream * string>()
-    let telemetryStagesCompleted = ResizeArray<int64 * string * StageOutcome * float>()
+    let telemetryOutputs = ResizeArray<int64 * string list * StdStream * string>()
+    let telemetryStagesCompleted = ResizeArray<int64 * string list * StageOutcome * float * string list>()
     let telemetryRunsCompleted = ResizeArray<int64 * int * StageOutcome * float>()
 
     member _.BridgedCalls = lock gate (fun () -> List.ofSeq bridgedCalls)
@@ -177,11 +177,11 @@ type private RecordingBridgeHandler
         member _.OnTelemetryStageStarted(runId, stagePath) =
             lock gate (fun () -> telemetryStagesStarted.Add ((runId, stagePath)))
 
-        member _.OnTelemetryOutput(runId, stream, text) =
-            lock gate (fun () -> telemetryOutputs.Add ((runId, stream, text)))
+        member _.OnTelemetryOutput(runId, stagePath, stream, text) =
+            lock gate (fun () -> telemetryOutputs.Add ((runId, stagePath, stream, text)))
 
-        member _.OnTelemetryStageCompleted(runId, stageName, outcome, elapsedMs) =
-            lock gate (fun () -> telemetryStagesCompleted.Add ((runId, stageName, outcome, elapsedMs)))
+        member _.OnTelemetryStageCompleted(runId, stagePath, outcome, elapsedMs, failures) =
+            lock gate (fun () -> telemetryStagesCompleted.Add ((runId, stagePath, outcome, elapsedMs, failures)))
 
         member _.OnTelemetryRunCompleted(runId, exitCode, outcome, elapsedMs) =
             lock gate (fun () -> telemetryRunsCompleted.Add ((runId, exitCode, outcome, elapsedMs)))
@@ -557,6 +557,113 @@ let private warmExecuteInTuiTests =
                           handler.BridgedCalls[2].Origin
                           RemoteRunOrigin.BridgedExternal
                           "Expected BridgedExternal origin when AI_AGENT is off")
+          }
+
+          test
+              "Subcommand declaring workdir override discovers TuiSession default socket via root app.EffectiveWorkDir and executes inside subcommand workdir" {
+              withTempDir "sub-wd" (fun rootDir ->
+                  let subDocsDir = Path.Combine (rootDir, "docs")
+                  Directory.CreateDirectory (subDocsDir) |> ignore
+                  let uniqueCliName =
+                      "wd-cli-"
+                      + Guid.NewGuid().ToString("N").Substring(0, 8)
+                  let observedStageWorkDir = ref ""
+                  let observedActionWorkDir = ref ""
+
+                  let makeApp (fp: string) (telMarker: int ref) =
+                      cli {
+                          cliName uniqueCliName
+                          workdir rootDir
+
+                          tuiWith (fun o ->
+                              { o with SocketPathOverride = None; EntryFingerprintOverride = Some fp; BridgePolicy = TuiBridgePolicy.AiOnly })
+
+                          command "docs" {
+                              workdir "docs"
+
+                              stage "render" {
+                                  proc {
+                                      let! ctx = Proc.context
+                                      Interlocked.Increment (telMarker) |> ignore
+                                      observedStageWorkDir.Value <- ctx.WorkDir
+                                      ctx.WriteLine ("docs-cwd=" + ctx.WorkDir)
+                                  }
+                              }
+                          }
+
+                          command "docs-action" {
+                              workdir "docs"
+
+                              fun (ctx: CommandContext) ->
+                                  observedActionWorkDir.Value <- ctx.WorkDir
+                                  ctx.Out.WriteLine ("action-cwd=" + ctx.WorkDir)
+                                  0
+                          }
+                      }
+
+                  let hostMarker = ref 0
+                  let callerMarker = ref 0
+                  let editedMarker = ref 0
+
+                  let tuiHostApp = makeApp "fp-wd-v1" hostMarker
+                  let aiCallerApp = makeApp "fp-wd-v1" callerMarker
+                  let aiEditedApp = makeApp "fp-wd-v2-edited" editedMarker
+
+                  let expectedSockPath = TuiBridgePaths.resolveSocketPath None tuiHostApp.EffectiveWorkDir tuiHostApp.RootCommand.Name
+                  let subcmdSockPath = TuiBridgePaths.resolveSocketPath None subDocsDir tuiHostApp.RootCommand.Name
+                  Expect.notEqual expectedSockPath subcmdSockPath "Precondition: root and subcommand workdir socket paths must differ"
+
+                  try
+                      let opts =
+                          { TuiOptions.Default with
+                              SocketPathOverride = None
+                              EntryFingerprintOverride = Some "fp-wd-v1"
+                              BridgePolicy = TuiBridgePolicy.AiOnly }
+
+                      use session = TuiSession.CreateHeadless (tuiHostApp, options = opts, initialWidth = 120, initialHeight = 34)
+                      Expect.isTrue (File.Exists expectedSockPath) $"Expected TuiSession listening on root socket {expectedSockPath}"
+                      Expect.isFalse (File.Exists subcmdSockPath) "Subcommand workdir socket path must not be created"
+
+                      // 1. ExecuteInTui: AI caller invoking 'docs' (with subcommand workdir "docs") connects to root socket and runs inside subDocsDir
+                      use out1 = new StringWriter (NewLine = "\n")
+                      use err1 = new StringWriter (NewLine = "\n")
+                      let res1 = aiCallerApp.Invoke ([ "docs" ], output = out1, error = err1, envReader = mapEnv [ "CLAUDECODE", "1" ])
+                      Expect.equal res1.ExitCode 0 $"Expected bridged subcommand 'docs' exit 0, stderr: {err1}"
+                      Expect.equal hostMarker.Value 1 "Expected 'docs' executed inside TuiSession host"
+                      Expect.equal callerMarker.Value 0 "Expected AI caller not to execute locally when fingerprints match"
+                      Expect.equal
+                          (Path.GetFullPath observedStageWorkDir.Value)
+                          (Path.GetFullPath subDocsDir)
+                          "Expected StageCommand inside ExecuteInTui to run in subcommand workdir"
+                      Expect.equal session.TotalRunCount 1 "Expected TuiSession to record bridged 'docs' run"
+
+                      // 2. ExecuteInTui ActionCommand with subcommand workdir also connects and runs inside subDocsDir
+                      use outAct = new StringWriter (NewLine = "\n")
+                      let resAct = aiCallerApp.Invoke ([ "docs-action" ], output = outAct, envReader = mapEnv [ "CLAUDECODE", "1" ])
+                      Expect.equal resAct.ExitCode 0 "Expected bridged 'docs-action' exit 0"
+                      Expect.equal
+                          (Path.GetFullPath observedActionWorkDir.Value)
+                          (Path.GetFullPath subDocsDir)
+                          "Expected ActionCommand inside ExecuteInTui to run in subcommand workdir"
+                      Expect.equal session.TotalRunCount 2 "Expected TuiSession to record bridged 'docs-action' run"
+
+                      // 3. TelemetryOnly: fingerprint-mismatched AI caller invoking 'docs' still discovers root socket and runs locally in subDocsDir
+                      observedStageWorkDir.Value <- ""
+                      use outTel = new StringWriter (NewLine = "\n")
+                      let resTel = aiEditedApp.Invoke ([ "docs" ], output = outTel, envReader = mapEnv [ "CLAUDECODE", "1" ])
+                      Expect.equal resTel.ExitCode 0 "Expected TelemetryOnly 'docs' exit 0"
+                      Expect.equal editedMarker.Value 1 "Expected TelemetryOnly caller to execute locally"
+                      Expect.equal
+                          (Path.GetFullPath observedStageWorkDir.Value)
+                          (Path.GetFullPath subDocsDir)
+                          "Expected TelemetryOnly StageCommand to run in subcommand workdir"
+                      Expect.equal session.TotalRunCount 3 "Expected TuiSession to record TelemetryOnly 'docs' run via root socket"
+                  finally
+                      if File.Exists expectedSockPath then
+                          try
+                              File.Delete expectedSockPath
+                          with _ ->
+                              ())
           } ]
 
 let private disconnectCancellationTests =
@@ -717,24 +824,35 @@ let private telemetryFallbackAndContentionTests =
 
                   let outCombined =
                       handler.TelemetryOutputs
-                      |> List.filter (fun (id, s, _) -> id = telRun.RunId && s = StdStream.Out)
-                      |> List.map (fun (_, _, t) -> t)
+                      |> List.filter (fun (id, _, s, _) -> id = telRun.RunId && s = StdStream.Out)
+                      |> List.map (fun (_, _, _, t) -> t)
                       |> String.concat ""
 
                   let errCombined =
                       handler.TelemetryOutputs
-                      |> List.filter (fun (id, s, _) -> id = telRun.RunId && s = StdStream.Err)
-                      |> List.map (fun (_, _, t) -> t)
+                      |> List.filter (fun (id, _, s, _) -> id = telRun.RunId && s = StdStream.Err)
+                      |> List.map (fun (_, _, _, t) -> t)
                       |> String.concat ""
 
                   Expect.stringContains outCombined "fresh-local-line" "Expected Proc.context.WriteLine streamed to TUI"
                   Expect.stringContains outCombined "fresh-child-out" "Expected child stdout streamed to TUI"
                   Expect.stringContains errCombined "fresh-child-err" "Expected child stderr streamed to TUI"
 
-                  let completedStageNames =
+                  let outputPaths =
+                      handler.TelemetryOutputs
+                      |> List.filter (fun (id, _, _, _) -> id = telRun.RunId)
+                      |> List.map (fun (_, p, _, _) -> p)
+                      |> List.distinct
+
+                  Expect.contains outputPaths [ "fresh-outer"; "fresh-inner" ] "Expected stagePath preserved on OnTelemetryOutput"
+
+                  let completedStagePaths =
                       handler.TelemetryStagesCompleted
-                      |> List.map (fun (_, n, _, _) -> n)
-                  Expect.equal completedStageNames [ "fresh-inner"; "fresh-outer" ] "Expected stage completions streamed to TUI"
+                      |> List.map (fun (_, p, _, _, _) -> p)
+                  Expect.equal
+                      completedStagePaths
+                      [ [ "fresh-outer"; "fresh-inner" ]; [ "fresh-outer" ] ]
+                      "Expected hierarchical stage paths streamed on OnTelemetryStageCompleted"
 
                   Expect.equal handler.TelemetryRunsCompleted.Length 1 "Expected 1 OnTelemetryRunCompleted event"
                   let doneRunId, doneCode, doneOutcome, _ = handler.TelemetryRunsCompleted[0]
@@ -863,11 +981,15 @@ let private telemetryFallbackAndContentionTests =
                       for seg in path do
                           assertNoSecretLeak "TelemetryStagesStarted" seg
 
-                  for _, _, txt in handler.TelemetryOutputs do
+                  for _, _, _, txt in handler.TelemetryOutputs do
                       assertNoSecretLeak "TelemetryOutputs" txt
 
-                  for _, stgName, stgOut, _ in handler.TelemetryStagesCompleted do
-                      assertNoSecretLeak "TelemetryStagesCompleted.stageName" stgName
+                  for _, stgPath, stgOut, _, stgFailures in handler.TelemetryStagesCompleted do
+                      for seg in stgPath do
+                          assertNoSecretLeak "TelemetryStagesCompleted.stagePath" seg
+
+                      for failDiag in stgFailures do
+                          assertNoSecretLeak "TelemetryStagesCompleted.failures" failDiag
 
                       match stgOut with
                       | StageOutcome.Skipped (ValueSome r) -> assertNoSecretLeak "TelemetryStagesCompleted.outcome" r

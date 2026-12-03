@@ -162,44 +162,7 @@ module private SessionHelpers =
         | StageOutcome.Succeeded -> "✓ " + maskedName + "\n"
 
     let formatFailureDiagnostic (redactor: Redactor) (fk: FailureKind) : string =
-        match fk with
-        | FailureKind.ExitCode (cmdText, code, captureOpt) ->
-            let baseLine =
-                "Command exited with code "
-                + code.ToString (CultureInfo.InvariantCulture)
-                + ": "
-                + redactor.Mask cmdText
-
-            match captureOpt with
-            | ValueSome (cap: ProcCapture) when not (String.IsNullOrWhiteSpace cap.Stderr) ->
-                baseLine
-                + "\n"
-                + redactor.Mask (cap.Stderr.TrimEnd ('\r', '\n'))
-            | _ -> baseLine
-        | FailureKind.StartFailed (cmdText, msg) ->
-            "Failed to start '"
-            + redactor.Mask cmdText
-            + "': "
-            + redactor.Mask msg
-        | FailureKind.TimedOut (lbl, budget) ->
-            "'"
-            + redactor.Mask lbl
-            + "' timed out after "
-            + Views.formatMillisecondsCompact budget.TotalMilliseconds
-            + "."
-        | FailureKind.DecodeError (cmdText, msg, _) ->
-            "Failed to decode output of '"
-            + redactor.Mask cmdText
-            + "': "
-            + redactor.Mask msg
-        | FailureKind.Reported msg -> redactor.Mask (if isNull msg then "Stage failed." else msg)
-        | FailureKind.ExceptionRaised ex ->
-            let raw =
-                if isNull ex || isNull ex.Message then
-                    "Unhandled exception"
-                else
-                    ex.Message
-            redactor.Mask raw
+        BridgeHelpers.formatFailureDiagnostic redactor fk
     let resolveVersionLabel (explicitOpt: string option) : string =
         match explicitOpt with
         | Some v when not (String.IsNullOrWhiteSpace v) -> v.Trim ()
@@ -847,7 +810,7 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
 
     let recordStageCompleteOnGraph
         (runId: int64)
-        (stageName: string)
+        (stagePath: string list)
         (outcome: StageOutcome)
         (elapsedMs: float)
         (failureLines: string list)
@@ -856,30 +819,73 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
         let mutable recItem = Unchecked.defaultof<MutableRunRecord>
 
         if runById.TryGetValue (runId, &recItem) then
+            let stageName =
+                match List.tryLast stagePath with
+                | Some leaf -> leaf
+                | None -> "stage"
+
+            let stageKey =
+                if stagePath.IsEmpty then
+                    stageName
+                else
+                    String.Join ("/", stagePath)
+
+            let depth = max 0 (stagePath.Length - 1)
             let mutable idx = recItem.Stages.Count - 1
             let mutable matched = -1
 
             while idx >= 0 && matched < 0 do
-                if String.Equals (recItem.Stages[idx].Name, stageName, StringComparison.Ordinal) then
+                let cur = recItem.Stages[idx]
+
+                if
+                    cur.IsRunning
+                    && String.Equals (cur.Key, stageKey, StringComparison.Ordinal)
+                then
                     matched <- idx
 
                 idx <- idx - 1
 
-            let resolvedKey =
+            let resolvedKey, keySegments =
                 if matched >= 0 then
                     let cur = recItem.Stages[matched]
                     recItem.Stages[matched] <- { cur with IsRunning = false; Outcome = ValueSome outcome; ElapsedMs = max 0.0 elapsedMs }
-                    cur.Key
+                    let segs = if stagePath.IsEmpty then [ cur.Key ] else stagePath
+                    cur.Key, segs
                 else
-                    let k = stageName
+                    let parentSegs =
+                        if stagePath.Length > 1 then
+                            stagePath |> List.take (stagePath.Length - 1)
+                        else
+                            []
+
+                    let alreadyUsed = recItem.Stages.Exists (fun s -> String.Equals (s.Key, stageKey, StringComparison.Ordinal))
+
+                    let leafSegment =
+                        if alreadyUsed then
+                            stageName
+                            + "#"
+                            + (recItem.Stages.Count + 1).ToString(CultureInfo.InvariantCulture)
+                        else
+                            stageName
+
+                    let segs = parentSegs @ [ leafSegment ]
+                    let uniqueKey = String.Join ("/", segs)
+
                     recItem.Stages.Add (
-                        { Key = k; Name = stageName; Depth = 0; IsRunning = false; Outcome = ValueSome outcome; ElapsedMs = max 0.0 elapsedMs }
+                        { Key = uniqueKey
+                          Name = stageName
+                          Depth = depth
+                          IsRunning = false
+                          Outcome = ValueSome outcome
+                          ElapsedMs = max 0.0 elapsedMs }
                     )
-                    k
 
-            let keySegments = resolvedKey.Split ('/') |> Array.toList
+                    uniqueKey, segs
 
-            if not (recItem.StartedStageKeys.Contains resolvedKey) then
+            if
+                matched < 0
+                && not (recItem.StartedStageKeys.Contains resolvedKey)
+            then
                 match bypassedLineOpt with
                 | Some bLine when not (String.IsNullOrEmpty bLine) ->
                     OutputBuffer.feedText bLine recItem.Buffer
@@ -945,6 +951,9 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
 
         enqueueUi (fun () -> registerRunRecordOnGraph runId origin commandSummary)
 
+        let stageTrackGate = obj ()
+        let openStagePaths = HashSet<string>(StringComparer.Ordinal)
+
         let observer =
             { new IRunObserver with
                 member _.OnStageStarted(stagePath, mode) =
@@ -955,6 +964,8 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                         | _ -> true
 
                     let maskedPath = [ for seg in stagePath -> runRedactor.Mask seg ]
+                    let maskedKey = String.Join ("/", maskedPath)
+                    lock stageTrackGate (fun () -> openStagePaths.Add (maskedKey) |> ignore)
                     enqueueUi (fun () -> recordStageStartOnGraph runId maskedPath showHdr)
 
                 member _.OnStageOutput(stagePath, _, text) =
@@ -963,9 +974,22 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                         let maskedText = runRedactor.Mask text
                         enqueueUi (fun () -> appendRunOutputOnGraph runId (Some maskedPath) maskedText)
 
-                member _.OnStageCompleted(report) =
-                    let maskedStageName = runRedactor.Mask report.Name
-                    let bypassedLine = SessionHelpers.formatStageBypassedLine runRedactor maskedStageName report.Outcome
+                member _.OnStageCompleted(stagePath, report) =
+                    let maskedPath =
+                        if stagePath.IsEmpty then
+                            [ runRedactor.Mask report.Name ]
+                        else
+                            [ for seg in stagePath -> runRedactor.Mask seg ]
+
+                    let maskedStageName =
+                        match List.tryLast maskedPath with
+                        | Some leaf -> leaf
+                        | None -> runRedactor.Mask report.Name
+
+                    let maskedStageKey = String.Join ("/", maskedPath)
+                    lock stageTrackGate (fun () -> openStagePaths.Remove (maskedStageKey) |> ignore)
+
+                    let bypassedLine = SessionHelpers.formatStageBypassedLine runRedactor maskedStageKey report.Outcome
 
                     let failureLines =
                         [ for fk in report.Failures do
@@ -976,13 +1000,7 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                               + "\n" ]
 
                     enqueueUi (fun () ->
-                        recordStageCompleteOnGraph
-                            runId
-                            maskedStageName
-                            report.Outcome
-                            report.Elapsed.TotalMilliseconds
-                            failureLines
-                            (Some bypassedLine))
+                        recordStageCompleteOnGraph runId maskedPath report.Outcome report.Elapsed.TotalMilliseconds failureLines (Some bypassedLine))
 
                 member _.OnAnnotation(stagePath, ann) =
                     let maskedPath = [ for seg in stagePath -> runRedactor.Mask seg ]
@@ -995,6 +1013,13 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
             | None -> ()
 
             if not isStageCmd then
+                let maskedChunk = runRedactor.Mask chunk
+                enqueueUi (fun () -> appendRunOutputOnGraph runId None maskedChunk)
+            elif
+                stream = StdStream.Err
+                && ((lock stageTrackGate (fun () -> openStagePaths.Count = 0))
+                    || chunk.StartsWith ("Dependency cycle detected", StringComparison.Ordinal))
+            then
                 let maskedChunk = runRedactor.Mask chunk
                 enqueueUi (fun () -> appendRunOutputOnGraph runId None maskedChunk)
 
@@ -1080,12 +1105,27 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
             member _.OnTelemetryStageStarted(runId, stagePath) =
                 enqueueUi (fun () -> recordStageStartOnGraph runId stagePath true)
 
-            member _.OnTelemetryOutput(runId, _stream, text) =
-                enqueueUi (fun () -> appendRunOutputOnGraph runId None text)
+            member _.OnTelemetryOutput(runId, stagePath, _stream, text) =
+                let pathOpt = if stagePath.IsEmpty then None else Some stagePath
+                enqueueUi (fun () -> appendRunOutputOnGraph runId pathOpt text)
 
-            member _.OnTelemetryStageCompleted(runId, stageName, outcome, elapsedMs) =
-                let bypassedLine = SessionHelpers.formatStageBypassedLine (Redactor ()) stageName outcome
-                enqueueUi (fun () -> recordStageCompleteOnGraph runId stageName outcome elapsedMs [] (Some bypassedLine))
+            member _.OnTelemetryStageCompleted(runId, stagePath, outcome, elapsedMs, failures) =
+                let cleanPath = if stagePath.IsEmpty then [ "stage" ] else stagePath
+
+                let stageName =
+                    match List.tryLast cleanPath with
+                    | Some leaf -> leaf
+                    | None -> "stage"
+
+                let stageKey = String.Join ("/", cleanPath)
+                let bypassedLine = SessionHelpers.formatStageBypassedLine (Redactor ()) stageKey outcome
+
+                let failureLines =
+                    [ for diag in failures do
+                          if not (String.IsNullOrEmpty diag) then
+                              "✗ [" + stageName + "] " + diag + "\n" ]
+
+                enqueueUi (fun () -> recordStageCompleteOnGraph runId cleanPath outcome elapsedMs failureLines (Some bypassedLine))
 
             member _.OnTelemetryRunCompleted(runId, exitCode, outcome, elapsedMs) =
                 enqueueUi (fun () -> completeRunOnGraph runId exitCode outcome (max 0.0 elapsedMs / 1000.0)) }
@@ -1142,16 +1182,17 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                                 Environment.GetEnvironmentVariable k
                                 |> Option.ofObj)
                             ValueNone
+                    let maskedPreview = runRedactor.Mask synth.DisplayPreview
                     let runId, _ =
                         launchInProcessRun
                             RemoteRunOrigin.LocalTui
                             synth.ExecutionArgs
-                            synth.DisplayPreview
+                            maskedPreview
                             (Some runRedactor)
                             None
                             None
                             CancellationToken.None
-                    registerRunRecordOnGraph runId RemoteRunOrigin.LocalTui synth.DisplayPreview
+                    registerRunRecordOnGraph runId RemoteRunOrigin.LocalTui maskedPreview
                     activeTabSig.Value <- TuiTab.OutputTab
 
         let vm: TuiViewModel =
@@ -1412,17 +1453,11 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
     let drainPendingLocked () =
         if not mounted.Disposed then
             let mutable item = Unchecked.defaultof<unit -> unit>
-            let mutable ranAny = false
 
             while uiQueue.TryDequeue (&item) do
-                ranAny <- true
                 graph.Run item
 
             graph.Run (fun () -> drainShellOutputOnGraph ())
-
-            if ranAny then
-                graph.Pump () |> ignore
-
             graph.Pump () |> ignore
             applyPendingTerminalFocusLocked ()
 
@@ -1743,6 +1778,7 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                             themePopupCursorSig.Value <- nextIdx
                             selectThemeOnGraph themeCatalog[nextIdx])
                         graph.Pump () |> ignore
+                        reconcileDetachedFocusLocked ()
                         true
                     elif noMods && key.Key = Key.Up && count > 0 then
                         let nextIdx = (themePopupCursorSig.Peek + count - 1) % count
@@ -1773,6 +1809,7 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                             themePopupOpenSig.Value <- false
                             selectThemeOnGraph chosen)
                         graph.Pump () |> ignore
+                        reconcileDetachedFocusLocked ()
                         true
                     else
                         true
@@ -1884,18 +1921,19 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                                         Environment.GetEnvironmentVariable k
                                         |> Option.ofObj)
                                     ValueNone
+                            let maskedPreview = runRedactor.Mask synth.DisplayPreview
                             let runId, _ =
                                 launchInProcessRun
                                     RemoteRunOrigin.LocalTui
                                     synth.ExecutionArgs
-                                    synth.DisplayPreview
+                                    maskedPreview
                                     (Some runRedactor)
                                     None
                                     None
                                     CancellationToken.None
                             graph.Run (fun () ->
                                 statusNoticeSig.Value <- ""
-                                registerRunRecordOnGraph runId RemoteRunOrigin.LocalTui synth.DisplayPreview
+                                registerRunRecordOnGraph runId RemoteRunOrigin.LocalTui maskedPreview
                                 activeTabSig.Value <- TuiTab.OutputTab)
                             graph.Pump () |> ignore
                             reconcileDetachedFocusLocked ()
@@ -2010,17 +2048,18 @@ type TuiSession private (app: CliApp, options: TuiOptions, host: BuildHost, owns
                                 Environment.GetEnvironmentVariable k
                                 |> Option.ofObj)
                             ValueNone
+                    let maskedPreview = runRedactor.Mask synth.DisplayPreview
                     let runId, _ =
                         launchInProcessRun
                             RemoteRunOrigin.LocalTui
                             synth.ExecutionArgs
-                            synth.DisplayPreview
+                            maskedPreview
                             (Some runRedactor)
                             None
                             None
                             CancellationToken.None
 
-                    graph.Run (fun () -> registerRunRecordOnGraph runId RemoteRunOrigin.LocalTui synth.DisplayPreview)
+                    graph.Run (fun () -> registerRunRecordOnGraph runId RemoteRunOrigin.LocalTui maskedPreview)
                     graph.Pump () |> ignore
                     Some runId)
 

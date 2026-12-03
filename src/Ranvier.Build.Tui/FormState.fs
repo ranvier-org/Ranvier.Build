@@ -986,10 +986,14 @@ type CommandFormStore(rootSchema: CommandSchema, excludedCommandNames: Set<strin
                 | SingleChoice (_, _, selected, _) ->
                     match selected with
                     | Some v when modified || f.Required ->
-                        execArgs.Add (f.FlagOrName)
-                        execArgs.Add (v)
-                        previewParts.Add (f.FlagOrName)
-                        previewParts.Add (FormHelpers.quotePreviewToken false v)
+                        if v.StartsWith ("-", StringComparison.Ordinal) then
+                            execArgs.Add (f.FlagOrName + "=" + v)
+                            previewParts.Add (FormHelpers.quoteInlineFlagAssignment f.FlagOrName v)
+                        else
+                            execArgs.Add (f.FlagOrName)
+                            execArgs.Add (v)
+                            previewParts.Add (f.FlagOrName)
+                            previewParts.Add (FormHelpers.quotePreviewToken false v)
                     | _ -> ()
 
                 | MultiChoice (choices, selected, _) ->
@@ -1013,10 +1017,14 @@ type CommandFormStore(rootSchema: CommandSchema, excludedCommandNames: Set<strin
 
                 | ScalarInput (_, text, isSet, _, _) ->
                     if isSet && (modified || f.Required) then
-                        execArgs.Add (f.FlagOrName)
-                        execArgs.Add (text)
-                        previewParts.Add (f.FlagOrName)
-                        previewParts.Add (FormHelpers.quotePreviewToken false text)
+                        if text.StartsWith ("-", StringComparison.Ordinal) then
+                            execArgs.Add (f.FlagOrName + "=" + text)
+                            previewParts.Add (FormHelpers.quoteInlineFlagAssignment f.FlagOrName text)
+                        else
+                            execArgs.Add (f.FlagOrName)
+                            execArgs.Add (text)
+                            previewParts.Add (f.FlagOrName)
+                            previewParts.Add (FormHelpers.quotePreviewToken false text)
 
                 | TokenList (items, _) ->
                     if modified || f.Required then
@@ -1040,10 +1048,14 @@ type CommandFormStore(rootSchema: CommandSchema, excludedCommandNames: Set<strin
                     // Never emit masked "***" from env default into ExecutionArgs; only emit explicit overrideValue!
                     match overrideValue with
                     | Some realSecret ->
-                        execArgs.Add (f.FlagOrName)
-                        execArgs.Add (realSecret)
-                        previewParts.Add (f.FlagOrName)
-                        previewParts.Add (FormHelpers.quotePreviewToken true "***")
+                        if realSecret.StartsWith ("-", StringComparison.Ordinal) then
+                            execArgs.Add (f.FlagOrName + "=" + realSecret)
+                            previewParts.Add (f.FlagOrName + "=***")
+                        else
+                            execArgs.Add (f.FlagOrName)
+                            execArgs.Add (realSecret)
+                            previewParts.Add (f.FlagOrName)
+                            previewParts.Add (FormHelpers.quotePreviewToken true "***")
                     | None -> ()
 
             // 2. Determine last positional index that needs explicit emission so earlier positional slots preserve alignment

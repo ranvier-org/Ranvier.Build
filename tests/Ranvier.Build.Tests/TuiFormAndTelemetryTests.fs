@@ -968,6 +968,70 @@ let private secretAndClearResetTests =
               let secRes = secApp.Invoke (validSecSynth.ExecutionArgs)
               Expect.equal secRes.ExitCode 0 "Expected deploy Invoke to succeed"
               Expect.equal observedSecPair ("explicit-sec-value", "eu-west") "Expected slot 0 and slot 1 bound without shifting"
+          }
+
+          test
+              "Dash-prefixed values in ScalarInput, SingleChoice, and SecretInput emit inline --flag=value tokens and parse cleanly via CliApp.Invoke" {
+              let mutable observed = ("", "", 0, "")
+
+              let msbuildArgOpt = Opt.string "--msbuild-arg" |> Opt.def "normal"
+              let modeOpt =
+                  Opt.choices "--mode" [ "standard", "standard"; "-fast", "-fast"; "-strict", "-strict" ]
+                  |> Opt.def "standard"
+              let offsetOpt = Opt.int "--offset" |> Opt.def 0
+              let tokenOpt = Opt.string "--token" |> Opt.sensitive
+
+              let app =
+                  cli {
+                      cliName "dash-cli"
+
+                      command "build" {
+                          let! msb = msbuildArgOpt
+                          and! mode = modeOpt
+                          and! off = offsetOpt
+                          and! tok = tokenOpt
+
+                          observed <- (msb, mode, off, tok)
+                          return 0
+                      }
+                  }
+
+              let store = CommandFormStore ((app.BuildSchema ()).Command, Set.empty)
+
+              store.UpdateField "build" "--msbuild-arg" (function
+                  | ScalarInput (k, _, _, defV, _) -> ScalarInput (k, "-p:ContinuousIntegrationBuild=true", true, defV, None)
+                  | other -> other)
+
+              store.UpdateField "build" "--mode" (function
+                  | SingleChoice (cs, u, _, defV) -> SingleChoice (cs, u, Some "-fast", defV)
+                  | other -> other)
+
+              store.UpdateField "build" "--offset" (function
+                  | ScalarInput (k, _, _, defV, _) -> ScalarInput (k, "-42", true, defV, None)
+                  | other -> other)
+
+              store.UpdateField "build" "--token" (function
+                  | SecretInput (hasEnv, _) -> SecretInput (hasEnv, Some "-secret-token")
+                  | other -> other)
+
+              let synth = store.Synthesize "dash-cli" "build"
+              Expect.isEmpty synth.ValidationErrors $"Expected zero ValidationErrors on dash-prefixed option values, got {synth.ValidationErrors}"
+              Expect.contains synth.ExecutionArgs "--msbuild-arg=-p:ContinuousIntegrationBuild=true" "Expected inline --msbuild-arg=-p:... token"
+              Expect.contains synth.ExecutionArgs "--mode=-fast" "Expected inline --mode=-fast token"
+              Expect.contains synth.ExecutionArgs "--offset=-42" "Expected inline --offset=-42 token"
+              Expect.contains synth.ExecutionArgs "--token=-secret-token" "Expected inline --token=-secret-token token"
+              Expect.isFalse
+                  (synth.DisplayPreview.Contains ("-secret-token", StringComparison.Ordinal))
+                  $"DisplayPreview must never leak dash-prefixed secret: {synth.DisplayPreview}"
+              Expect.stringContains synth.DisplayPreview "--token=***" "Expected masked '--token=***' in DisplayPreview"
+
+              use errW = new StringWriter (NewLine = "\n")
+              let res = app.Invoke (synth.ExecutionArgs, error = errW)
+              Expect.equal res.ExitCode 0 $"Expected CliApp.Invoke with dash-prefixed values to exit 0, stderr: {errW}"
+              Expect.equal
+                  observed
+                  ("-p:ContinuousIntegrationBuild=true", "-fast", -42, "-secret-token")
+                  "Expected exact dash-prefixed values delivered by System.CommandLine"
           } ]
 
 let private telemetryAndElideTests =

@@ -114,7 +114,7 @@ in-flight builds never collide:
 | `Ctrl+R` | Synthesizes discrete `ExecutionArgs` for the selected command, starts an asynchronous run on `TuiSession.Host`, and switches to `3 Output`. |
 | `Ctrl+E` | Opens `2 Explain` for the currently configured command arguments without spawning processes. |
 | `Ctrl+D` | Resets all modified fields on the selected command back to their schema defaults. |
-| `Ctrl+T` | Opens the live theme switcher modal (cycling previews immediately with repeated `Ctrl+T` or arrow keys). |
+| `Ctrl+T` | Opens theme switcher (`Ctrl+T` cycles live previews; `Up`/`Down` + `Enter` selects). |
 | `Alt+K` | Clears completed (`✓`, `✗`, `–`) entries from `RUNS` while keeping active runs intact. |
 | `Ctrl+C` | Cancels the selected active run outside `4 Terminal`, or displays a `Press Ctrl+Q to quit TUI` reminder when idle. |
 | `Esc` | Dismisses modals, popups, focused text inputs, or compact drawers step by step — **never** exits the TUI. |

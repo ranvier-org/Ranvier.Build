@@ -56,9 +56,10 @@ type ITuiBridgeHandler =
     /// Invoked when a stage begins in a telemetry-only external run.
     abstract OnTelemetryStageStarted: runId: int64 * stagePath: string list -> unit
     /// Invoked when standard output or standard error text is emitted during a telemetry-only external run.
-    abstract OnTelemetryOutput: runId: int64 * stream: StdStream * text: string -> unit
+    abstract OnTelemetryOutput: runId: int64 * stagePath: string list * stream: StdStream * text: string -> unit
     /// Invoked when a stage completes in a telemetry-only external run.
-    abstract OnTelemetryStageCompleted: runId: int64 * stageName: string * outcome: StageOutcome * elapsedMs: float -> unit
+    abstract OnTelemetryStageCompleted:
+        runId: int64 * stagePath: string list * outcome: StageOutcome * elapsedMs: float * failures: string list -> unit
     /// Invoked when a telemetry-only external run finishes.
     abstract OnTelemetryRunCompleted: runId: int64 * exitCode: int * outcome: StageOutcome * elapsedMs: float -> unit
 
@@ -427,6 +428,77 @@ module internal BridgeHelpers =
         else
             "default"
 
+    let formatSecondsCompact (seconds: float) : string =
+        let clamped =
+            if Double.IsNaN seconds || Double.IsInfinity seconds then
+                0.0
+            else
+                max 0.0 seconds
+
+        if clamped < 60.0 then
+            clamped.ToString ("0.0", CultureInfo.InvariantCulture)
+            + "s"
+        else
+            let mins = int (clamped / 60.0)
+            let secs = int (clamped - float (mins * 60))
+            mins.ToString (CultureInfo.InvariantCulture)
+            + "m"
+            + secs.ToString ("00", CultureInfo.InvariantCulture)
+            + "s"
+
+    let formatMillisecondsCompact (ms: float) : string =
+        let clamped =
+            if Double.IsNaN ms || Double.IsInfinity ms then
+                0.0
+            else
+                max 0.0 ms
+
+        if clamped < 1000.0 then
+            (int (Math.Round clamped)).ToString(CultureInfo.InvariantCulture)
+            + "ms"
+        else
+            formatSecondsCompact (clamped / 1000.0)
+
+    let formatFailureDiagnostic (redactor: Redactor) (fk: FailureKind) : string =
+        match fk with
+        | FailureKind.ExitCode (cmdText, code, captureOpt) ->
+            let baseLine =
+                "Command exited with code "
+                + code.ToString (CultureInfo.InvariantCulture)
+                + ": "
+                + redactor.Mask cmdText
+
+            match captureOpt with
+            | ValueSome (cap: ProcCapture) when not (String.IsNullOrWhiteSpace cap.Stderr) ->
+                baseLine
+                + "\n"
+                + redactor.Mask (cap.Stderr.TrimEnd ('\r', '\n'))
+            | _ -> baseLine
+        | FailureKind.StartFailed (cmdText, msg) ->
+            "Failed to start '"
+            + redactor.Mask cmdText
+            + "': "
+            + redactor.Mask msg
+        | FailureKind.TimedOut (lbl, budget) ->
+            "'"
+            + redactor.Mask lbl
+            + "' timed out after "
+            + formatMillisecondsCompact budget.TotalMilliseconds
+            + "."
+        | FailureKind.DecodeError (cmdText, msg, _) ->
+            "Failed to decode output of '"
+            + redactor.Mask cmdText
+            + "': "
+            + redactor.Mask msg
+        | FailureKind.Reported msg -> redactor.Mask (if isNull msg then "Stage failed." else msg)
+        | FailureKind.ExceptionRaised ex ->
+            let raw =
+                if isNull ex || isNull ex.Message then
+                    "Unhandled exception"
+                else
+                    ex.Message
+            redactor.Mask raw
+
 [<Sealed>]
 type internal BridgeTextWriter(stream: StdStream, emit: StdStream -> string -> unit) as this =
     inherit TextWriter()
@@ -470,7 +542,8 @@ type internal BridgeWelcome = { FormatVersion: int; Mode: BridgeMode }
 
 type internal BridgeStageEvent =
     | StageStarted of stagePath: string list
-    | StageCompleted of stageName: string * outcome: StageOutcome * elapsedMs: float
+    | StageOutput of stagePath: string list * stream: StdStream * text: string
+    | StageCompleted of stagePath: string list * outcome: StageOutcome * elapsedMs: float * failures: string list
 
 type internal BridgeEventPayload =
     | StageEvent of BridgeStageEvent
@@ -680,25 +753,57 @@ module internal BridgeWire =
         let encode =
             function
             | StageStarted stagePath -> onTagCase "started" (encodeStringList stagePath)
-            | StageCompleted (stageName, outcome, elapsedMs) ->
+            | StageOutput (stagePath, stream, text) ->
+                onTagCase
+                    "output"
+                    (Encode.object [ "stagePath", encodeStringList stagePath; "stream", stdStreamCodec.Encoder stream; "text", Encode.string text ])
+            | StageCompleted (stagePath, outcome, elapsedMs, failures) ->
+                let stageName =
+                    match List.tryLast stagePath with
+                    | Some leaf -> leaf
+                    | None -> "stage"
+
                 onTagCase
                     "completed"
                     (Encode.object
-                        [ "stageName", Encode.string stageName
+                        [ "stagePath", encodeStringList stagePath
+                          "stageName", Encode.string stageName
                           "outcome", stageOutcomeCodec.Encoder outcome
-                          "elapsedMs", Encode.float elapsedMs ])
+                          "elapsedMs", Encode.float elapsedMs
+                          "failures", encodeStringList failures ])
 
         let decode =
             onTagVariantDecoder
                 [ "started",
                   Decode.list Decode.string
                   |> Decode.map StageStarted
+                  "output",
+                  Decode.object (fun get ->
+                      StageOutput (
+                          get.Required.Field "stagePath" (Decode.list Decode.string),
+                          get.Required.Field "stream" stdStreamCodec.Decoder,
+                          get.Required.Field "text" Decode.string
+                      ))
                   "completed",
                   Decode.object (fun get ->
+                      let pathOpt = get.Optional.Field "stagePath" (Decode.list Decode.string)
+                      let nameOpt = get.Optional.Field "stageName" Decode.string
+
+                      let resolvedPath =
+                          match pathOpt with
+                          | Some p when not p.IsEmpty -> p
+                          | _ ->
+                              match nameOpt with
+                              | Some n when not (String.IsNullOrEmpty n) -> [ n ]
+                              | _ -> [ "stage" ]
+
+                      let failuresOpt = get.Optional.Field "failures" (Decode.list Decode.string)
+
                       StageCompleted (
-                          get.Required.Field "stageName" Decode.string,
+                          resolvedPath,
                           get.Required.Field "outcome" stageOutcomeCodec.Decoder,
-                          get.Required.Field "elapsedMs" Decode.float
+                          get.Required.Field "elapsedMs" Decode.float,
+                          defaultArg failuresOpt []
                       )) ]
 
         Codec.create encode decode
@@ -1281,9 +1386,11 @@ type TuiBridgeServer(socketPath: string, handler: ITuiBridgeHandler) =
                                     | Ok ev ->
                                         match ev.Payload with
                                         | StageEvent (StageStarted stagePath) -> handler.OnTelemetryStageStarted (runId, stagePath)
-                                        | StageEvent (StageCompleted (stageName, outcome, elapsedMs)) ->
-                                            handler.OnTelemetryStageCompleted (runId, stageName, outcome, elapsedMs)
-                                        | OutputChunk (stdStream, text) -> handler.OnTelemetryOutput (runId, stdStream, text)
+                                        | StageEvent (StageOutput (stagePath, stdStream, text)) ->
+                                            handler.OnTelemetryOutput (runId, stagePath, stdStream, text)
+                                        | StageEvent (StageCompleted (stagePath, outcome, elapsedMs, failures)) ->
+                                            handler.OnTelemetryStageCompleted (runId, stagePath, outcome, elapsedMs, failures)
+                                        | OutputChunk (stdStream, text) -> handler.OnTelemetryOutput (runId, [], stdStream, text)
                                         | Completed (exitCode, outcome, elapsedMs, _) ->
                                             completedObserved <- true
                                             readingTelemetry <- false
@@ -1526,7 +1633,7 @@ module TuiBridgeClient =
                                 ValueNone
                             else
                                 ValueSome (Path.GetFullPath customPath)
-                        | None -> ValueSome (TuiBridgePaths.resolveSocketPath None request.EffectiveWorkDir request.App.RootCommand.Name)
+                        | None -> ValueSome (TuiBridgePaths.resolveSocketPath None request.App.EffectiveWorkDir request.App.RootCommand.Name)
 
                     match resolvedSocketPathOpt with
                     | ValueNone -> ValueNone
@@ -1684,22 +1791,54 @@ module TuiBridgeClient =
                                         let telemetryObserver =
                                             { new IRunObserver with
                                                 member _.OnStageStarted(stagePath, _) =
-                                                    sendTelemetryFrame writeGate writer socketBroken (StageEvent (StageStarted stagePath))
+                                                    let maskedPath = [ for seg in stagePath -> clientRedactor.Mask seg ]
+                                                    sendTelemetryFrame writeGate writer socketBroken (StageEvent (StageStarted maskedPath))
 
-                                                member _.OnStageOutput(_, stdStream, text) =
+                                                member _.OnStageOutput(stagePath, stdStream, text) =
                                                     if not (String.IsNullOrEmpty text) then
-                                                        sendTelemetryFrame writeGate writer socketBroken (OutputChunk (stdStream, text))
+                                                        let maskedPath = [ for seg in stagePath -> clientRedactor.Mask seg ]
+                                                        let maskedText = clientRedactor.Mask text
 
-                                                member _.OnStageCompleted(report) =
+                                                        sendTelemetryFrame
+                                                            writeGate
+                                                            writer
+                                                            socketBroken
+                                                            (StageEvent (StageOutput (maskedPath, stdStream, maskedText)))
+
+                                                member _.OnStageCompleted(stagePath, report) =
                                                     lock observerGate (fun () -> completedMaskedReports.Add (report))
+
+                                                    let maskedPath =
+                                                        if stagePath.IsEmpty then
+                                                            [ clientRedactor.Mask report.Name ]
+                                                        else
+                                                            [ for seg in stagePath -> clientRedactor.Mask seg ]
+
+                                                    let maskedFailures =
+                                                        [ for fk in report.Failures -> BridgeHelpers.formatFailureDiagnostic clientRedactor fk ]
 
                                                     sendTelemetryFrame
                                                         writeGate
                                                         writer
                                                         socketBroken
-                                                        (StageEvent (StageCompleted (report.Name, report.Outcome, report.Elapsed.TotalMilliseconds)))
+                                                        (StageEvent (
+                                                            StageCompleted (
+                                                                maskedPath,
+                                                                report.Outcome,
+                                                                report.Elapsed.TotalMilliseconds,
+                                                                maskedFailures
+                                                            )
+                                                        ))
 
-                                                member _.OnAnnotation(_, _) = () }
+                                                member _.OnAnnotation(stagePath, ann) =
+                                                    let maskedPath = [ for seg in stagePath -> clientRedactor.Mask seg ]
+                                                    let maskedMsg = clientRedactor.Mask ann.Message
+
+                                                    sendTelemetryFrame
+                                                        writeGate
+                                                        writer
+                                                        socketBroken
+                                                        (StageEvent (StageOutput (maskedPath, StdStream.Out, "[" + maskedMsg + "]\n"))) }
 
                                         let localResult =
                                             request.App.Invoke (

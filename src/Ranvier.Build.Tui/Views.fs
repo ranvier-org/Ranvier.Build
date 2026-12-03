@@ -169,35 +169,10 @@ module internal Views =
         spinnerFrames[idx]
 
     let formatSecondsCompact (seconds: float) : string =
-        let clamped =
-            if Double.IsNaN seconds || Double.IsInfinity seconds then
-                0.0
-            else
-                max 0.0 seconds
-
-        if clamped < 60.0 then
-            clamped.ToString ("0.0", CultureInfo.InvariantCulture)
-            + "s"
-        else
-            let mins = int (clamped / 60.0)
-            let secs = int (clamped - float (mins * 60))
-            mins.ToString (CultureInfo.InvariantCulture)
-            + "m"
-            + secs.ToString ("00", CultureInfo.InvariantCulture)
-            + "s"
+        BridgeHelpers.formatSecondsCompact seconds
 
     let formatMillisecondsCompact (ms: float) : string =
-        let clamped =
-            if Double.IsNaN ms || Double.IsInfinity ms then
-                0.0
-            else
-                max 0.0 ms
-
-        if clamped < 1000.0 then
-            (int (Math.Round clamped)).ToString(CultureInfo.InvariantCulture)
-            + "ms"
-        else
-            formatSecondsCompact (clamped / 1000.0)
+        BridgeHelpers.formatMillisecondsCompact ms
 
     let originPrefix (origin: RemoteRunOrigin) : string =
         match origin with
@@ -597,14 +572,26 @@ module internal Views =
                     else
                         initialized <- true)
 
+                let initialTheme = vm.ActiveTheme.Peek
+
                 let anchor, popup =
                     Select.single
-                        [ Css.height (Css.cells 1); Css.minWidth 16 ]
-                        [ Css.border Rounded; Css.paddingXY 1 0; Css.minWidth 20 ]
+                        [ Css.height (Css.cells 1); Css.minWidth 16; Css.color initialTheme.Bright; Css.backgroundColor initialTheme.InputBg ]
+                        [ Css.border Rounded
+                          Css.paddingXY 1 0
+                          Css.minWidth 20
+                          Css.color initialTheme.CanvasFg
+                          Css.backgroundColor initialTheme.PopupBg ]
                         "(select)"
                         6
                         optionsSig
                         selSig
+
+                popup
+                |> Dsl.bindStyle (fun () ->
+                    let theme = vm.ActiveTheme.Value
+                    [ Css.color theme.CanvasFg; Css.backgroundColor theme.PopupBg ])
+                |> ignore
 
                 let trackedAnchor = attachFocusTracking anchor
                 popups.Add (popup)
@@ -616,8 +603,7 @@ module internal Views =
                     Node.setStyle [ Css.color theme.CanvasFg ] lbl
                     Node.setStyle
                         [ Css.height (Css.cells 1); Css.minWidth 16; Css.color theme.Bright; Css.backgroundColor theme.InputBg ]
-                        trackedAnchor
-                    Node.mergeStyle [ Css.color theme.CanvasFg; Css.backgroundColor theme.PopupBg ] popup)
+                        trackedAnchor)
 
                 Node.create [ Css.direction Row; Css.height (Css.cells 1); Css.gap 1 ] [| lbl; trackedAnchor |]
 
@@ -636,14 +622,26 @@ module internal Views =
                     else
                         initialized <- true)
 
+                let initialTheme = vm.ActiveTheme.Peek
+
                 let anchor, popup =
                     Select.multiple
-                        [ Css.height (Css.cells 1); Css.minWidth 18 ]
-                        [ Css.border Rounded; Css.paddingXY 1 0; Css.minWidth 22 ]
+                        [ Css.height (Css.cells 1); Css.minWidth 18; Css.color initialTheme.Bright; Css.backgroundColor initialTheme.InputBg ]
+                        [ Css.border Rounded
+                          Css.paddingXY 1 0
+                          Css.minWidth 22
+                          Css.color initialTheme.CanvasFg
+                          Css.backgroundColor initialTheme.PopupBg ]
                         "(none)"
                         6
                         optionsSig
                         checkedSig
+
+                popup
+                |> Dsl.bindStyle (fun () ->
+                    let theme = vm.ActiveTheme.Value
+                    [ Css.color theme.CanvasFg; Css.backgroundColor theme.PopupBg ])
+                |> ignore
 
                 let trackedAnchor = attachFocusTracking anchor
                 popups.Add (popup)
@@ -654,8 +652,7 @@ module internal Views =
                     Node.setStyle [ Css.color theme.CanvasFg ] lbl
                     Node.setStyle
                         [ Css.height (Css.cells 1); Css.minWidth 18; Css.color theme.Bright; Css.backgroundColor theme.InputBg ]
-                        trackedAnchor
-                    Node.mergeStyle [ Css.color theme.CanvasFg; Css.backgroundColor theme.PopupBg ] popup)
+                        trackedAnchor)
 
                 Node.create [ Css.direction Row; Css.height (Css.cells 1); Css.gap 1 ] [| lbl; trackedAnchor |]
 
@@ -792,7 +789,6 @@ module internal Views =
 
                 let secretBox = Node.create [ Css.width (Css.flex 1); Css.height (Css.cells 1); Css.minWidth 14 ] [||]
                 secretBox.Focusable <- true
-                handles.FocusedTextEditors |> ignore
 
                 secretBox
                 |> trackTextEditor handles
@@ -922,9 +918,12 @@ module internal Views =
         let cliTitleLabel = Dsl.label (" " + vm.CliName + " ")
         let rootDescLabel = Dsl.label ""
 
+        let themeBtnFocusedSig = createSignal false
+
         let themeBtn =
             Widgets.button [ Css.height (Css.cells 1) ] "" (fun () -> vm.OnToggleThemePopup ())
             |> Dsl.id "tui-theme-btn"
+            |> Dsl.onFocusChanged (fun focused -> themeBtnFocusedSig.Value <- focused)
 
         handles.EscapeFocusTarget <- Some themeBtn
 
@@ -953,6 +952,7 @@ module internal Views =
             let theme = vm.ActiveTheme.Value
             let tab = vm.ActiveTab.Value
             let bp = breakpointMemo.Value
+            let themeBtnFocused = themeBtnFocusedSig.Value
 
             Node.setText ("[Theme: " + theme.Name + " ▾]") themeBtn
 
@@ -978,7 +978,7 @@ module internal Views =
                 cliTitleLabel
             Node.setStyle
                 (Css.height (Css.cells 1)
-                 :: subtleButtonDeclarations theme themeBtn.Focused)
+                 :: subtleButtonDeclarations theme themeBtnFocused)
                 themeBtn
             Node.setStyle [ Css.width (Css.flex 1); Css.height (Css.cells 1); Css.backgroundColor theme.SurfaceAltBg ] spacer
             Node.setStyle [ Css.height (Css.cells 1); Css.color theme.Danger; Css.backgroundColor theme.SurfaceAltBg ] quitBtn
@@ -1356,6 +1356,7 @@ module internal Views =
         createEffect (fun () ->
             let cmdKeyOpt = vm.SelectedCommandKey.Value
             let _ = vm.FormStructureRevision.Value
+            let _ = vm.ActiveTheme.Value
             let bp = breakpointMemo.Value
 
             if bp = UltraSmall then

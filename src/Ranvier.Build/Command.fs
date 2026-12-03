@@ -2890,6 +2890,7 @@ module private CliCompilation =
                         bypassExt
                         || extensions.IsEmpty
                         || node.IsExtensionOwned
+                        || node.Spec.Kind = CommandKind.Group
                         || isExplainActive node pr
                     then
                         ValueNone
@@ -3085,26 +3086,41 @@ module private CliCompilation =
             StepRuntime.buildContextEnv { StepRuntime.createDefault () with WorkDir = rootEffectiveWorkDir; InheritedEnv = rootSpec.Meta.Env }
 
         CliApp (fun selfApp setBackend ->
+            let mutable initialized = false
             let mutable compiledRootCmd: RootCommand = Unchecked.defaultof<_>
             let mutable compiledRootNode: CompiledNode = Unchecked.defaultof<_>
             let mutable compiledLookup: System.CommandLine.Command -> CompiledNode voption = fun _ -> ValueNone
             let mutable resolvedRootCacheDir: string option =
                 resolveEffectiveCacheDir rootEffectiveWorkDir rootSpec.Meta None rootSpec.HasDiskCache
 
+            let ensureInitialized () =
+                if not initialized then
+                    raise (InvalidOperationException ("CliApp members cannot be accessed before CLI initialization completes."))
+
             let backend =
                 { new ICliAppBackend with
-                    member _.RootCommand = compiledRootCmd
+                    member _.RootCommand =
+                        ensureInitialized ()
+                        compiledRootCmd
+
                     member _.EffectiveWorkDir = rootEffectiveWorkDir
-                    member _.EffectiveCacheDir = resolvedRootCacheDir
+
+                    member _.EffectiveCacheDir =
+                        ensureInitialized ()
+                        resolvedRootCacheDir
+
                     member _.EffectiveEnv = rootEffectiveEnv
 
                     member _.BuildSchema(envReaderOpt) =
+                        ensureInitialized ()
                         AmbientEnvReader.withReader envReaderOpt (fun () -> SchemaDoc.create (buildCommandSchema compiledRootNode))
 
                     member _.Explain(args, hostOpt, envReaderOpt) =
+                        ensureInitialized ()
                         explainCompiled compiledRootCmd compiledLookup args hostOpt envReaderOpt
 
                     member _.Invoke(args, hostOpt, outputOpt, errorOpt, envReaderOpt, ctOpt, observerOpt, bypassOpt) =
+                        ensureInitialized ()
                         invokeCompiled
                             selfApp
                             extensions
@@ -3183,7 +3199,8 @@ module private CliCompilation =
             let rc, rn, lookup = compileTree effectiveRootSpec extraRootSubs extensionOwnedSet defaultRootNameOpt slots
             compiledRootCmd <- rc
             compiledRootNode <- rn
-            compiledLookup <- lookup)
+            compiledLookup <- lookup
+            initialized <- true)
 
 /// Computation expression builder constructing a <c>CliApp</c> (<c>cli { ... }</c>).
 [<Sealed>]

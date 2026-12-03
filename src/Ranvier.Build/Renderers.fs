@@ -17,8 +17,8 @@ type IRunObserver =
     abstract OnStageStarted: stagePath: string list * mode: StageOutputMode -> unit
     /// Invoked when a stage emits redacted output text on standard output or standard error.
     abstract OnStageOutput: stagePath: string list * stream: StdStream * text: string -> unit
-    /// Invoked when an executed, cached, skipped, failed, or cancelled stage scope settles with a redacted <c>ScopeReport</c>.
-    abstract OnStageCompleted: report: ScopeReport -> unit
+    /// Invoked when an executed, cached, skipped, failed, or cancelled stage scope settles at the hierarchical stage path with a redacted <c>ScopeReport</c>.
+    abstract OnStageCompleted: stagePath: string list * report: ScopeReport -> unit
     /// Invoked when a step inside the active stage path emits a structured redacted <c>Annotation</c>.
     abstract OnAnnotation: stagePath: string list * annotation: Annotation -> unit
 
@@ -1004,30 +1004,36 @@ type internal ObservingRunRenderer(inner: IRunRenderer, observer: IRunObserver, 
 
         member _.OnStageComplete report depth mode =
             inner.OnStageComplete report depth mode
+            let maskedReport = ObserverMasking.maskScopeReport redactor report
 
-            let trailingPty =
+            let trailingPty, path =
                 lock gate (fun () ->
                     let flushed = flushPtyStageLocked report.Name
 
                     while activeStack.Count > max 0 depth do
                         activeStack.RemoveAt (activeStack.Count - 1)
 
-                    flushed)
+                    let parentPath = List.ofSeq activeStack
+                    flushed, parentPath @ [ maskedReport.Name ])
 
             match trailingPty with
             | ValueSome (ptyPath, text) when text.Length > 0 -> observer.OnStageOutput (ptyPath, StdStream.Out, text)
             | _ -> ()
 
-            observer.OnStageCompleted (ObserverMasking.maskScopeReport redactor report)
+            observer.OnStageCompleted (path, maskedReport)
 
         member _.OnStageBypassed report depth mode =
             inner.OnStageBypassed report depth mode
+            let maskedReport = ObserverMasking.maskScopeReport redactor report
 
-            lock gate (fun () ->
-                while activeStack.Count > max 0 depth do
-                    activeStack.RemoveAt (activeStack.Count - 1))
+            let path =
+                lock gate (fun () ->
+                    while activeStack.Count > max 0 depth do
+                        activeStack.RemoveAt (activeStack.Count - 1)
 
-            observer.OnStageCompleted (ObserverMasking.maskScopeReport redactor report)
+                    (List.ofSeq activeStack) @ [ maskedReport.Name ])
+
+            observer.OnStageCompleted (path, maskedReport)
 
         member _.OnStreamChunk stageName kind bytes =
             inner.OnStreamChunk stageName kind bytes

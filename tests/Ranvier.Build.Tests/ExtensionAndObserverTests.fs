@@ -47,12 +47,13 @@ type private RecordingObserver() =
     let gate = obj ()
     let started = ResizeArray<string list * StageOutputMode>()
     let outputs = ResizeArray<string list * StdStream * string>()
-    let completed = ResizeArray<ScopeReport>()
+    let completed = ResizeArray<string list * ScopeReport>()
     let annotations = ResizeArray<string list * Annotation>()
 
     member _.Started = lock gate (fun () -> List.ofSeq started)
     member _.Outputs = lock gate (fun () -> List.ofSeq outputs)
-    member _.Completed = lock gate (fun () -> List.ofSeq completed)
+    member _.Completed = lock gate (fun () -> completed |> Seq.map snd |> Seq.toList)
+    member _.CompletedWithPaths = lock gate (fun () -> List.ofSeq completed)
     member _.Annotations = lock gate (fun () -> List.ofSeq annotations)
 
     interface IRunObserver with
@@ -62,8 +63,8 @@ type private RecordingObserver() =
         member _.OnStageOutput(stagePath, stream, text) =
             lock gate (fun () -> outputs.Add ((stagePath, stream, text)))
 
-        member _.OnStageCompleted(report) =
-            lock gate (fun () -> completed.Add (report))
+        member _.OnStageCompleted(stagePath, report) =
+            lock gate (fun () -> completed.Add ((stagePath, report)))
 
         member _.OnAnnotation(stagePath, annotation) =
             lock gate (fun () -> annotations.Add ((stagePath, annotation)))
@@ -206,7 +207,13 @@ let private observerConcurrencyTests =
                   Expect.equal ann.Message $"warn-{ownLbl} ***" "Expected redacted annotation message"
                   Expect.equal ann.Title (ValueSome $"title-{ownLbl} ***") "Expected redacted annotation title"
 
-                  // Both inner, skipped-child (bypassed), and outer must report OnStageCompleted with masked reasons
+                  // Both inner, skipped-child (bypassed), and outer must report OnStageCompleted with hierarchical paths and masked reasons
+                  let completedPaths = obs.CompletedWithPaths |> List.map fst
+                  Expect.equal
+                      completedPaths
+                      [ [ "outer"; "inner" ]; [ "outer"; "skipped-child" ]; [ "outer" ] ]
+                      "Expected hierarchical stagePath on OnStageCompleted for executed and bypassed stages"
+
                   let completedNames = obs.Completed |> List.map _.Name
                   Expect.equal completedNames [ "inner"; "skipped-child"; "outer" ] "Expected inner, bypassed skipped-child, and outer completions"
 
@@ -558,6 +565,39 @@ let private extensionTests =
                   let inspRes = app.Invoke (inspectionArgs, output = inspOut, error = inspErr)
                   Expect.equal inspRes.ExitCode 0 $"Expected exit 0 for {String.Join (' ', inspectionArgs)}"
                   Expect.equal interceptedPaths.Count 1 $"TryIntercept must not run for {String.Join (' ', inspectionArgs)}"
+
+              // 5. Bare Group invocations ([] and ['dev']) -> fail locally with exit code 2 without invoking TryIntercept
+              for groupArgs in [ ([]: string list); [ "dev" ] ] do
+                  use grpOut = new StringWriter (NewLine = "\n")
+                  use grpErr = new StringWriter (NewLine = "\n")
+                  let grpRes = app.Invoke (groupArgs, output = grpOut, error = grpErr)
+                  Expect.equal grpRes.ExitCode 2 $"Expected exit code 2 for bare Group args [{String.Join (' ', groupArgs)}]"
+                  Expect.equal interceptedPaths.Count 1 $"TryIntercept must not run for bare Group args [{String.Join (' ', groupArgs)}]"
+          }
+
+          test "Prematurely accessing compiled CliApp members inside ICliExtension.CreateCommands throws InvalidOperationException" {
+              let eagerExt (probe: CliApp -> unit) =
+                  { new ICliExtension with
+                      member _.Id = "eager"
+                      member _.CreateCommands(getApp) =
+                          probe (getApp ())
+                          []
+                      member _.TryIntercept(_) = ValueNone }
+
+              for label, probe in
+                  [ "RootCommand", (fun (a: CliApp) -> a.RootCommand |> ignore)
+                    "EffectiveCacheDir", (fun (a: CliApp) -> a.EffectiveCacheDir |> ignore)
+                    "BuildSchema", (fun (a: CliApp) -> a.BuildSchema () |> ignore)
+                    "Explain", (fun (a: CliApp) -> a.Explain ([]) |> ignore)
+                    "Invoke", (fun (a: CliApp) -> a.Invoke ([]) |> ignore) ] do
+                  Expect.throwsT<InvalidOperationException>
+                      (fun () ->
+                          cli {
+                              extension (eagerExt probe)
+                              command "ok" { return 0 }
+                          }
+                          |> ignore)
+                      $"Expected InvalidOperationException when accessing {label} eagerly inside CreateCommands"
           } ]
 
 let private explainMethodTests =
