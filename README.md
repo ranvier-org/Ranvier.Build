@@ -2,11 +2,11 @@
 
 Typed CLI applications, incremental build DAGs, content-addressed file caching, and isolated
 subprocess execution for .NET and NativeAOT, built on
-[`Ranvier`](https://github.com/ranvier-org/Ranvier),
-[`Ranvier.Dag`](https://github.com/ranvier-org/Ranvier.Dag),
-[`Ranvier.Persistence`](https://github.com/ranvier-org/Ranvier.Persistence),
+[`Ranvier`](https://github.com/ranvier-org/Ranvier.NET),
+[`Ranvier.Dag`](https://github.com/ranvier-org/Ranvier.Dag.NET),
+[`Ranvier.Persistence`](https://github.com/ranvier-org/Ranvier.Persistence.NET),
 [`Ranvier.Wire`](https://github.com/ranvier-org/Ranvier.Wire), and
-[`Ranvier.Terminal`](https://github.com/ranvier-org/Ranvier.Terminal).
+[`Ranvier.Terminal`](https://github.com/ranvier-org/Ranvier.Terminal.NET).
 
 | Package | What it holds |
 |---|---|
@@ -179,7 +179,7 @@ cancels active runs and child PTY shells within a `2,000` ms grace budget (from 
 
 ## Documentation
 
-- [**Documentation Site (`docs/`)**](https://ranvier-org.github.io/Ranvier.Build/) — Full Nacara
+- [**Documentation Site (`docs/`)**](https://ranvier-org.github.io/Ranvier.Build.NET/) — Full Nacara
   guide, literate `.fsx` walkthrough, cohort recipes, lifecycle architecture, and generated F# API
   reference (`./build.sh docs`).
 

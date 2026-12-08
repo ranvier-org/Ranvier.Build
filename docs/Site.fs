@@ -23,12 +23,12 @@ let apiOptions =
                   FSharpApiSource.create (Path.Combine (beside, $"%s{name}.dll")) ] }
 
 module Ecosystem =
-    let core = "https://ranvier-org.github.io/Ranvier/"
-    let dag = "https://github.com/ranvier-org/Ranvier.Dag"
-    let persistence = "https://ranvier-org.github.io/Ranvier.Persistence/"
-    let terminal = "https://github.com/ranvier-org/Ranvier.Terminal"
-    let views = "https://ranvier-org.github.io/Ranvier.View/"
-    let css = "https://ranvier-org.github.io/Ranvier.Css/"
+    let core = "https://ranvier-org.github.io/Ranvier.NET/"
+    let dag = "https://github.com/ranvier-org/Ranvier.Dag.NET"
+    let persistence = "https://ranvier-org.github.io/Ranvier.Persistence.NET/"
+    let terminal = "https://github.com/ranvier-org/Ranvier.Terminal.NET"
+    let views = "https://ranvier-org.github.io/Ranvier.View.NET/"
+    let css = "https://ranvier-org.github.io/Ranvier.Css.NET/"
 
 let theme =
     Theme.defaults
@@ -51,7 +51,7 @@ let theme =
     |> Theme.navbarEnd
         [ NavbarDynamicWidget Search.trigger
           NavbarDynamicWidget (Versions.switcher (Versions.versions versions Versions.defaults))
-          NavbarIcon ("GitHub", "https://github.com/ranvier-org/Ranvier.Build", Icons.github) ]
+          NavbarIcon ("GitHub", "https://github.com/ranvier-org/Ranvier.Build.NET", Icons.github) ]
     |> Theme.menu
         "guide"
         [ Menu.section
@@ -76,7 +76,7 @@ let theme =
                 Menu.page "architecture/tui-and-ai-bridge.md"
                 Menu.page "architecture/native-aot-and-design.md" ] ]
     |> Theme.headExtra [ Html.link [ prop.rel "stylesheet"; prop.href "/Ranvier.Build/splash.css" ] ]
-    |> Theme.editUrl "https://github.com/ranvier-org/Ranvier.Build/edit/main/docs/content"
+    |> Theme.editUrl "https://github.com/ranvier-org/Ranvier.Build.NET/edit/main/docs/content"
     |> Theme.footer (Html.p [ Html.text "Built with Nacara" ])
 
 let reference =

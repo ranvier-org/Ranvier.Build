@@ -323,7 +323,7 @@ module Cohort =
 
                 stage "clone Ranvier if missing" {
                     whenReason (not (Directory.Exists resolvedCore)) "checkout already exists"
-                    cmd $"git clone https://github.com/ranvier-org/Ranvier.git {resolvedCore}"
+                    cmd $"git clone https://github.com/ranvier-org/Ranvier.NET.git {resolvedCore}"
                 }
 
                 for struct (sib, resolvedSib) in resolvedSiblings do
