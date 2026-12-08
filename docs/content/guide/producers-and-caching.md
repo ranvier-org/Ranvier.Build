@@ -12,8 +12,8 @@ mutable global variable bypasses CLI flags and `--explain`, while recomputing th
 duplicates subprocess work.
 
 `Ranvier.Build` models shared computations as `Produce<'T>` rules backed by
-[Ranvier.Dag](https://github.com/ranvier-org/Ranvier.Dag) and persists cross-process file stamps
-through [Ranvier.Persistence](https://ranvier-org.github.io/Ranvier.Persistence/).
+[Ranvier.Dag](https://github.com/ranvier-org/Ranvier.Dag.NET) and persists cross-process file stamps
+through [Ranvier.Persistence](https://ranvier-org.github.io/Ranvier.Persistence.NET/).
 
 ![Leaf Opt/Arg inputs and FileStampSpec digests feed an immutable Ranvier.Dag Snapshot, driving single-flight Produce rules, parallel stages, and FileStateStore disk stamps.](/Ranvier.Build/diagrams/dag-cache-flow.svg)
 

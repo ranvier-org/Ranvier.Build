@@ -3,13 +3,13 @@
 
     <PropertyGroup>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <RepositoryUrl>https://github.com/ranvier-org/Ranvier.Build</RepositoryUrl>
+        <RepositoryUrl>https://github.com/ranvier-org/Ranvier.Build.NET</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <Authors>shayanhabibi</Authors>
         <Copyright>Copyright (c) 2026 Shayan Habibi</Copyright>
         <PackageIcon Condition="Exists('$(MSBuildThisFileDirectory)brand/icon/ranvier-icon.png')">ranvier-icon.png</PackageIcon>
-        <PackageProjectUrl>https://github.com/ranvier-org/Ranvier.Build</PackageProjectUrl>
+        <PackageProjectUrl>https://github.com/ranvier-org/Ranvier.Build.NET</PackageProjectUrl>
         <PackageReleaseNotes>Pre-1.0 release. The API may change before 1.0.</PackageReleaseNotes>
         <PublishRepositoryUrl>true</PublishRepositoryUrl>
         <EmbedUntrackedSources>true</EmbedUntrackedSources>
